@@ -4,6 +4,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import json
+import os
 from pathlib import Path
 import sqlite3
 
@@ -71,6 +72,9 @@ def synthetic_quotes(symbol):
 def resolve_quote_database(mode, database=None):
     if database is not None:
         return Path(database)
+    override = os.environ.get("LIQUIDITYGUARD_QUOTE_DATABASE", "").strip()
+    if override:
+        return Path(override).expanduser()
     primary = ROOT / "data/processed/quotes.sqlite"
     if primary.exists() or mode != "REPLAY":
         return primary

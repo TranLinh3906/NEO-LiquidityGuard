@@ -2,61 +2,61 @@
   "provider": "SSI",
   "source": "SSI_FASTCONNECT",
   "report_mode": "STORED_ORIGINAL",
-  "quote_count": 1742991,
+  "quote_count": 3473516,
   "symbol_count": 230,
   "mode_counts": {
-    "LIVE": 1742991
+    "LIVE": 3473516
   },
   "update_type_counts": {
-    "FULL_BOOK": 1742991
+    "FULL_BOOK": 3473516
   },
-  "valid_book_count": 1742991,
+  "valid_book_count": 3473516,
   "valid_book_ratio": 1.0,
-  "simulatable_count": 208826,
-  "simulatable_ratio": 0.11980899499767927,
+  "simulatable_count": 263825,
+  "simulatable_ratio": 0.07595329919309426,
   "simulatable_count_by_mode": {
-    "LIVE": 208826
+    "LIVE": 263825
   },
   "w4_live_gate": {
     "status": "OPEN",
     "blocking_flags": {
       "unknown_price_unit": 0,
       "unknown_quantity_unit": 0,
-      "missing_market_phase": 1514347
+      "missing_market_phase": 3162868
     },
     "note": "LIVE eligibility is not promoted without SSI unit evidence and a same-board market.flag join."
   },
-  "complete_snapshot_count": 1742991,
+  "complete_snapshot_count": 3473516,
   "partial_update_count": 0,
-  "missing_book_field_count": 53645,
-  "missing_book_field_ratio": 0.002564796184642759,
-  "repeated_payload_hash_count": 165564,
+  "missing_book_field_count": 138064,
+  "missing_book_field_ratio": 0.0033123018098472363,
+  "repeated_payload_hash_count": 337413,
   "note_on_hashes": "Repeated payload hashes are QA signals, not automatic duplicates.",
   "provenance_error_count": 0,
   "stale_count": 0,
   "gap_threshold_seconds": 60,
-  "gap_count": 19360,
-  "max_gap_seconds": 247868.774,
+  "gap_count": 33496,
+  "max_gap_seconds": 584706.279,
   "first_received_at_utc": "2026-11-16T06:41:47.732Z",
-  "last_received_at_utc": "2026-11-23T07:59:51.243Z",
+  "last_received_at_utc": "2026-11-27T07:41:20.728Z",
   "flag_counts": {
-    "MISSING_MARKET_PHASE": 1514347,
-    "MISSING_BID_LEVEL": 24574,
-    "MISSING_ASK_LEVEL": 9063,
-    "OUTSIDE_ALLOWED_PHASE": 19818
+    "MISSING_MARKET_PHASE": 3162868,
+    "OUTSIDE_ALLOWED_PHASE": 46823,
+    "MISSING_ASK_LEVEL": 24252,
+    "MISSING_BID_LEVEL": 56379
   },
-  "session_days_observed": 5,
+  "session_days_observed": 8,
   "required_live_session_days": 5,
   "missing_live_session_days_to_target": 0,
-  "session_symbol_windows": 641,
-  "full_session_symbol_windows": 156,
-  "full_session_days_observed": 1,
-  "missing_full_session_days_to_target": 4,
-  "session_downtime_gap_count": 18826,
+  "session_symbol_windows": 1147,
+  "full_session_symbol_windows": 304,
+  "full_session_days_observed": 2,
+  "missing_full_session_days_to_target": 3,
+  "session_downtime_gap_count": 32606,
   "max_session_downtime_seconds": 9000.0,
   "sample_label_integrity": {
     "synthetic_count": 0,
-    "live_count": 1742991,
+    "live_count": 3473516,
     "replay_is_view_only": true
   }
 }

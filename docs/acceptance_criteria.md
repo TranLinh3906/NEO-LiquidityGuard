@@ -6,10 +6,10 @@
 
 ## 1. Nguyên tắc demo
 
-Demo phải phân biệt ba mode: - `LIVE`: dữ liệu nhận trực tiếp từ SSI và
-có raw lineage. - `REPLAY`: dữ liệu SSI đã thu thập/lưu trước đó và được
-phát lại. - `SYNTHETIC_TEST`: fixture giả định để test công thức hoặc
-giao diện.
+Sản phẩm công khai phân biệt hai mode: - `LIVE`: dữ liệu nhận trực tiếp từ
+SSI và có raw lineage. - `REPLAY`: dữ liệu SSI thật đã thu thập/lưu trước đó
+và được phát lại. `SYNTHETIC_TEST` chỉ tồn tại trong fixture/unit test phát
+triển, không xuất hiện như một nguồn LIVE/REPLAY trong giao diện người dùng.
 
 Không dùng fixture để chứng minh tích hợp SSI thành công. Bằng chứng
 LIVE phải có raw event, received timestamp, nguồn, symbol và log kết nối
@@ -114,12 +114,11 @@ UI hiển thị phase raw và lý do từ chối. - Không tự đổi phase l�
 
 ## 8. Kiểm chứng theo thời gian và timezone
 
-Vì LiquidityGuard có LIVE/REPLAY và có thể trình bày diễn biến theo thời
-gian, collector cần lưu dữ liệu đủ để kiểm chứng. Mục tiêu tối thiểu là
-05 phiên giao dịch; ưu tiên 10 phiên trở lên nếu thời gian cho phép. Nếu
-thực tế chỉ thu được ít phiên hơn, báo cáo phải nêu số phiên thực có và
-không đưa ra kết luận vượt quá mẫu dữ liệu. Mọi timestamp phải được
-lưu/trình bày nhất quán theo `Asia/Ho_Chi_Minh` (UTC+7).
+Mục tiêu tối thiểu 05 phiên đã đạt với **08 ngày có quote SSI thật**. Coverage
+vẫn được báo riêng theo mã–phiên: hiện 304/1.147 cửa sổ đạt `FULL_SESSION`,
+thuộc 2 ngày, nên không được suy diễn rằng mọi mã được thu liên tục đủ tám
+phiên. Mọi timestamp được lưu UTC và trình bày theo
+`Asia/Ho_Chi_Minh` (UTC+7).
 
 ## 9. Checklist nghiệm thu theo module
 
@@ -148,7 +147,8 @@ lưu/trình bày nhất quán theo `Asia/Ho_Chi_Minh` (UTC+7).
 
   AC08           W5             Có ít nhất 2 trực quan hóa    Screenshot/video
 
-  AC09           W5             Có LIVE/REPLAY/SYNTHETIC_TEST Screenshot và test
+  AC09           W5             Public UI có LIVE/REPLAY;     Screenshot và test
+                                synthetic chỉ ở development
 
   AC10           W6             Có                            QA report
                                 stale/invalid/phase/partial   

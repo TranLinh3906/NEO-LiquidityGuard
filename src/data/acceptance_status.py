@@ -38,6 +38,8 @@ def build_status(quality: dict[str, Any], replay: dict[str, Any], coverage: list
                 "status": "FIXED" if total and missing_phase == 0 else "PARTIAL_LIVE" if known_phase else "BLOCKED",
                 "verified_quotes": known_phase,
                 "unknown_quotes": missing_phase,
+                "verified_ratio": known_phase / total if total else 0.0,
+                "unknown_ratio": missing_phase / total if total else 0.0,
                 "rule": "Only a same-board SSI market.flag at-or-before quote time can set phase; no clock backfill.",
             },
             "4_simulatable_count": {
@@ -59,6 +61,8 @@ def build_status(quality: dict[str, Any], replay: dict[str, Any], coverage: list
                 "rows_with_downtime": downtime_rows,
                 "total_detected_downtime_gaps": int(quality.get("session_downtime_gap_count") or 0),
                 "full_session_windows": full_windows,
+                "full_session_days": int(quality.get("full_session_days_observed") or 0),
+                "missing_full_session_days_to_target": int(quality.get("missing_full_session_days_to_target") or 0),
             },
             "7_multi_session_live_replay": {
                 "work_item": "W3.08",

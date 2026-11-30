@@ -25,15 +25,39 @@
 | Không đủ khối lượng | filled/unfilled/coverage, không tạo level 4 | PASS_SYNTHETIC |
 | Restart collector/replay | reopen SQLite rồi process lại không nhân đôi quote | PASS_SYNTHETIC |
 
+Các test mang `PASS_SYNTHETIC` xác minh logic và trường hợp biên; chúng không
+được dùng thay bằng chứng SSI production. Bằng chứng integration thật nằm ở
+raw/canonical lineage và các báo cáo tám phiên dưới đây.
+
+## Bằng chứng SSI LIVE ngày 01/12/2026
+
+| Chỉ tiêu | Kết quả |
+|---|---:|
+| Quote canonical LIVE | 3.473.516 |
+| Mã đã quan sát | 230 |
+| Ngày giao dịch có quote | 8 |
+| Snapshot full-book hợp lệ | 3.473.516 |
+| Quote có phase cùng board/time | 310.648 (8,94%) |
+| Quote thiếu phase | 3.162.868 (91,06%) |
+| Snapshot vượt đầy đủ W4 gate | 263.825 (7,60%) |
+| Cửa sổ mã–phiên | 1.147 |
+| Cửa sổ `FULL_SESSION` | 304 trên 2 ngày |
+| Gap/downtime được phát hiện | 32.606 |
+| Synthetic trong báo cáo LIVE | 0 |
+
+Thiếu `market_phase` không được tự sửa bằng giờ hệ thống. Chỉ SSI
+`market.flag` cùng board tại hoặc trước quote mới được phép mở gate; 46.823
+quote có phase nhưng nằm ngoài allow-list cũng tiếp tục bị khóa.
+
 ## Chạy kiểm thử
 
 ```bash
 PYTHONPATH=src .venv/bin/pytest -q
 ```
 
-Kết quả hiện tại: `71 passed`. Kho canonical có 320.102 LIVE quotes của 201
-mã trên 3 ngày. Đơn vị giá/khối lượng đã xác minh; 35.460 snapshot có phase
-hợp lệ và mở W4, 284.642 snapshot thiếu phase chỉ dùng quan sát. Coverage đã
-ghi 3.113 khoảng thiếu/downtime trên 205 symbol-session rows; replay hoạt động
-trên cả 3 ngày. Còn phải thu 2 ngày giao dịch thật để đạt mục tiêu 5 ngày;
-fixture vẫn mang `PASS_SYNTHETIC` và không được dùng thay bằng chứng này.
+Kết quả hiện tại: **`79 passed in 3.66s`**. Test giao diện được cô lập khỏi
+kho production 14 GB bằng `LIQUIDITYGUARD_QUOTE_DATABASE` và dùng compact
+REPLAY SSI thật, nên kết quả không còn phụ thuộc kích thước database cục bộ.
+Pipeline QA xử lý streaming/SQL và đã chạy lại thành công trên toàn bộ tám
+ngày. Fixture vẫn mang `PASS_SYNTHETIC`; public LIVE/REPLAY không lấy dữ liệu
+từ fixture.

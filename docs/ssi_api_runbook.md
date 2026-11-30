@@ -95,7 +95,9 @@ acceptance.status=PASS
 ## Thu đủ 5 phiên LIVE
 
 Một phiên chỉ được tính khi có quote `mode=LIVE` với ngày provider thật. Ba
-ngày hiện có là 16/11, 18/11 và 19/11, nên còn thiếu 2 ngày giao dịch.
+ngày hiện có là 16, 18, 19, 20, 23, 25, 26 và 27/11/2026; mục tiêu tối thiểu
+5 ngày đã đạt. Coverage theo mã vẫn phải đọc từ `coverage_report.csv` vì không
+phải mọi mã đều có full-session trong cả tám ngày.
 Không thể lấp bằng replay hoặc synthetic.
 
 Trong mỗi ngày cần chạy đủ hai cửa sổ, dùng cùng `data/raw` để append lịch sử:

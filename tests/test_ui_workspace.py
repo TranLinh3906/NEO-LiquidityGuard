@@ -129,10 +129,12 @@ def test_synthetic_execution_lab_supports_any_captured_symbol_and_chart_invarian
     assert all(a["coverage"] >= b["coverage"] for a,b in zip(coverage,coverage[1:]))
 
 
-def test_all_seven_pages_preserve_shared_state_and_live_blocks_simulator():
+def test_all_seven_pages_preserve_shared_state_and_live_blocks_simulator(monkeypatch):
     pytest.importorskip("streamlit")
     pytest.importorskip("plotly")
     from streamlit.testing.v1 import AppTest
+    compact = Path(__file__).resolve().parents[1]/"data_sample/ssi_compact_replay.sqlite"
+    monkeypatch.setenv("LIQUIDITYGUARD_QUOTE_DATABASE", str(compact))
     app=AppTest.from_file(Path(__file__).resolve().parents[1]/"src/app/dashboard.py").run(timeout=45)
     assert not app.exception
     assert app.session_state["mode"]=="REPLAY"

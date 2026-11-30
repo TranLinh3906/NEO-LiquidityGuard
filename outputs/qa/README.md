@@ -1,13 +1,25 @@
-# QA output status
+# QA output status — 01/12/2026
 
-`data_quality.json` and `coverage_report.csv` include 320.102 SSI LIVE quotes
-from 201 observed symbols across three dates. Units are verified for all
-canonical quotes using SSI support evidence; 35.460 snapshots have a same-board
-phase and pass the W4 gate. The remaining 284.642 phase-unknown snapshots stay
-observation-only.
+Các báo cáo được tạo lại từ `data/processed/quotes.sqlite`, không dùng OHLC
+hoặc synthetic để tăng coverage L3.
 
-Coverage remains `OBSERVED_ONLY`: 205 symbol/session rows expose 3.113 missing
-edge or downtime gaps and there are zero full symbol sessions.
-`live_replay_report.json` proves replay across 16, 18 and 19/11/2026; two future
-trading-day captures are still required to reach five observed dates. The
-machine-readable seven-issue status is `w2_w4_acceptance_status.json`.
+- `data_quality.json`: 3.473.516 SSI LIVE quotes, 230 mã, 8 ngày; 3.473.516
+  full-book hợp lệ; 263.825 snapshot mô phỏng được.
+- `coverage_report.csv`: 1.147 cửa sổ mã–phiên; 304 `FULL_SESSION` trên 2
+  ngày; 32.606 gap/downtime; 1.093 rows có downtime.
+- `live_replay_report.json`: 8 phiên từ 16–27/11/2026, giữ
+  `original_source_mode=LIVE`; không backfill mã không phát quote.
+- `w2_w4_acceptance_status.json`: unit giá/khối lượng FIXED; mục tiêu 5 phiên
+  FIXED; replay nhiều phiên FIXED; market phase `PARTIAL_LIVE`.
+
+Market phase được xác minh cho 310.648 quote (8,94%). 3.162.868 quote
+(91,06%) giữ `UNKNOWN`; không được mô phỏng và không được suy diễn bằng đồng
+hồ. 46.823 quote có phase ngoài allow-list cũng bị khóa.
+
+Lệnh tái tạo:
+
+```bash
+sh scripts/refresh_qa_reports.sh
+```
+
+Regression suite tại thời điểm phát hành: `79 passed in 3.66s`.

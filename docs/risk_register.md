@@ -3,6 +3,14 @@
 **Phiên bản:** 2.0  
 **Thang điểm:** P/I 1–5; Score = P × I. 1–5 thấp, 6–10 trung bình, 12–15 cao, 16–25 rất cao.
 
+## Trạng thái bằng chứng ngày 01/12/2026
+
+- R01/R02 đã giảm: xác thực REST/WS thành công và 3.473.516 quote LIVE của 230 mã đã được lưu.
+- R04/R05 đã kiểm soát: SSI xác nhận quote là latest full-book, giá VND và khối lượng cổ phiếu; multiplier `1/1` áp dụng cho toàn bộ kho.
+- R07 còn mở: 310.648/3.473.516 quote (8,94%) có `market.flag` cùng sàn/thời điểm; 3.162.868 quote (91,06%) giữ phase `UNKNOWN` và không được mô phỏng.
+- R09/R11/R13 được định lượng: 8 ngày LIVE, 1.147 cửa sổ mã–phiên, 32.606 khoảng downtime; 304 cửa sổ đạt `FULL_SESSION` trên 2 ngày.
+- R14/R16 đã có regression tests; toàn bộ suite đạt 79/79. R15 tiếp tục bị khóa tuyệt đối bởi read-only guard.
+
 | ID | Rủi ro | P | I | Score | Dấu hiệu | Phòng ngừa | Ứng phó | Owner |
 |---|---|---:|---:|---:|---|---|---|---|
 | R01 | Chưa đăng ký/kích hoạt API Key SSI | 4 | 5 | 20 | `CONFIG_REQUIRED`, không có key | Đăng ký Developer Portal sớm; tách key Market Data | Chỉ chạy fixture/replay, không tuyên bố LIVE | W2 |
@@ -27,12 +35,11 @@
 
 ## Ưu tiên xử lý
 
-1. R01 — API Key SSI.
-2. R02 — quyền Quote Streaming.
-3. R04 — full/partial snapshot semantics.
-4. R05 — price/quantity units.
-5. R08 — dữ liệu thiếu/sai kiểu.
-6. R18 — bằng chứng chấp thuận thay provider.
+1. R07 — tăng độ phủ `market.flag` cùng sàn và thời điểm, không backfill theo đồng hồ.
+2. R11 — theo dõi 32.606 gap/downtime và giới hạn số mã nếu callback không theo kịp.
+3. R08 — tiếp tục giữ missing level/sai kiểu dưới dạng quality flag.
+4. R17 — dùng compact REPLAY thật khi demo không có kết nối LIVE.
+5. R18 — đính kèm bằng chứng chấp thuận thay provider nếu hội đồng yêu cầu.
 
 ## Quy tắc escalation
 

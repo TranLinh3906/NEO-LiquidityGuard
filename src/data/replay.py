@@ -1,8 +1,6 @@
 """Offline replay façade. It always labels records REPLAY."""
 from __future__ import annotations
 from collections.abc import Iterator
-from collections import defaultdict
-from datetime import datetime
 import argparse
 import json
 from pathlib import Path
@@ -22,24 +20,35 @@ class ReplayService:
 
     def live_session_report(self, symbol: str | None = None) -> list[dict]:
         """Replay every stored LIVE date without relabelling it as new LIVE data."""
-        groups: dict[str, list[dict]] = defaultdict(list)
-        for row in self.quotes(symbol=symbol, live_only=True):
-            timestamp = row.get("quote_time_vn") or row.get("received_at_utc") or "UNKNOWN"
-            groups[str(timestamp)[:10].replace("/", "-")].append(row)
-        report: list[dict] = []
-        for session_date, rows in sorted(groups.items()):
-            times = sorted(row.get("quote_time_vn") or row.get("received_at_utc") for row in rows)
-            report.append({
-                "session_date": session_date,
-                "quote_count": len(rows),
-                "symbol_count": len({row.get("symbol") for row in rows if row.get("symbol")}),
-                "symbols": sorted({row.get("symbol") for row in rows if row.get("symbol")}),
-                "first_quote_time": times[0] if times else None,
-                "last_quote_time": times[-1] if times else None,
-                "source_modes": sorted({row.get("original_source_mode") for row in rows}),
-                "replay_mode": "REPLAY",
-            })
-        return report
+        # The report needs counts and time bounds, not the full 14 GB JSON
+        # payload. Aggregate in SQLite so QA remains deterministic as captures
+        # grow across sessions.
+        conditions = ["provider='SSI'", "source='SSI_FASTCONNECT'", "source_mode='LIVE'"]
+        values: list[str] = []
+        if symbol:
+            conditions.append("symbol=?")
+            values.append(symbol.upper())
+        where = " AND ".join(conditions)
+        date_expr = "substr(replace(coalesce(quote_time_vn,received_at_utc),'/','-'),1,10)"
+        rows = self.store.connection.execute(
+            f"""SELECT {date_expr} AS session_date, count(*), count(DISTINCT symbol),
+                       min(coalesce(quote_time_vn,received_at_utc)),
+                       max(coalesce(quote_time_vn,received_at_utc)),
+                       group_concat(DISTINCT symbol)
+                  FROM quotes WHERE {where}
+                 GROUP BY session_date ORDER BY session_date""",
+            values,
+        )
+        return [{
+            "session_date": session_date,
+            "quote_count": quote_count,
+            "symbol_count": symbol_count,
+            "symbols": sorted(item for item in (symbols_csv or "").split(",") if item),
+            "first_quote_time": first_time,
+            "last_quote_time": last_time,
+            "source_modes": ["LIVE"],
+            "replay_mode": "REPLAY",
+        } for session_date, quote_count, symbol_count, first_time, last_time, symbols_csv in rows]
 
 
 def report_payload(

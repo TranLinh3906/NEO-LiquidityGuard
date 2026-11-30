@@ -26,50 +26,90 @@ def _parse_time(value: str) -> datetime:
 def write_quality_report(
     store: QuoteStore, output: str | Path, *, gap_threshold_seconds: float = 60,
 ) -> dict:
-    rows = list(store.records())
-    total = len(rows)
-    missing = sum(row.get(field) is None for row in rows for field in BOOK_FIELDS)
-    hashes = [row.get("payload_hash") for row in rows if row.get("payload_hash")]
-    ordered = sorted(rows, key=lambda row: (row.get("symbol") or "", row.get("received_at_utc") or ""))
+    # Stream the canonical JSON in symbol/time order. The production store can
+    # exceed 10 GB, so materialising every quote here would make routine QA
+    # depend on workstation RAM and caused the eight-session refresh to stall.
+    total = missing = valid_count = simulatable_count = provenance_errors = stale_count = 0
+    complete_count = partial_count = 0
     gaps: list[float] = []
-    for previous, current in zip(ordered, ordered[1:]):
-        if previous.get("symbol") == current.get("symbol") and previous.get("received_at_utc") and current.get("received_at_utc"):
-            seconds = (_parse_time(current["received_at_utc"]) - _parse_time(previous["received_at_utc"])).total_seconds()
-            if seconds > gap_threshold_seconds:
-                gaps.append(seconds)
-
     flag_counts: Counter[str] = Counter()
     mode_counts: Counter[str] = Counter()
     update_counts: Counter[str] = Counter()
     simulatable_modes: Counter[str] = Counter()
-    session_groups: dict[tuple[str, str], list[dict]] = {}
-    for row in rows:
+    symbols: set[str] = set()
+    session_days: set[str] = set()
+    full_session_days: set[str] = set()
+    session_summaries: list[dict] = []
+    board_map = _masterdata_board_map()
+    current_key: tuple[str, str] | None = None
+    current_times: list[datetime] = []
+    previous_symbol: str | None = None
+    previous_received: datetime | None = None
+    first_received: str | None = None
+    last_received: str | None = None
+
+    def finish_session() -> None:
+        if current_key is None:
+            return
+        trade_date, symbol = current_key
+        summary = session_metrics(current_times, board=board_map.get(symbol, "UNKNOWN"))
+        session_summaries.append(summary)
+        session_days.add(trade_date)
+        if summary["session_status"] == "FULL_SESSION":
+            full_session_days.add(trade_date)
+
+    query = (
+        "SELECT quote_json FROM quotes "
+        "WHERE provider='SSI' AND source='SSI_FASTCONNECT' "
+        "ORDER BY symbol, received_at_utc, quote_id"
+    )
+    for (encoded,) in store.connection.execute(query):
+        row = json.loads(encoded)
+        total += 1
+        missing += sum(row.get(field) is None for field in BOOK_FIELDS)
         flag_counts.update(row.get("quality_flags", []))
         mode_counts.update([row.get("source_mode") or "UNKNOWN"])
         update_counts.update([row.get("update_type") or "UNKNOWN"])
         if row.get("is_simulatable"):
+            simulatable_count += 1
             simulatable_modes.update([row.get("source_mode") or "UNKNOWN"])
+        valid_count += bool(row.get("is_valid_book"))
+        complete_count += row.get("snapshot_completeness") == "COMPLETE"
+        partial_count += row.get("update_type") == "PARTIAL_BOOK"
+        provenance_errors += row.get("provider") != "SSI" or row.get("source") != "SSI_FASTCONNECT"
+        stale_count += bool(row.get("is_stale"))
+        symbol = str(row.get("symbol") or "UNKNOWN")
+        if symbol != "UNKNOWN":
+            symbols.add(symbol)
+
+        received_raw = row.get("received_at_utc")
+        received = _parse_time(received_raw) if received_raw else None
+        if received_raw:
+            first_received = min(first_received, received_raw) if first_received else received_raw
+            last_received = max(last_received, received_raw) if last_received else received_raw
+        if symbol == previous_symbol and received and previous_received:
+            seconds = (received - previous_received).total_seconds()
+            if seconds > gap_threshold_seconds:
+                gaps.append(seconds)
+        previous_symbol, previous_received = symbol, received
+
         observed = row.get("quote_time_vn") or row.get("received_at_utc")
         if observed:
-            session_groups.setdefault((str(observed)[:10], str(row.get("symbol") or "UNKNOWN")), []).append(row)
+            key = (str(observed)[:10], symbol)
+            if key != current_key:
+                finish_session()
+                current_key, current_times = key, []
+            current_times.append(_parse_time(observed))
+    finish_session()
 
-    board_map = _masterdata_board_map()
-    session_summaries = []
-    for (trade_date, symbol), group in session_groups.items():
-        parsed = [_parse_time(row.get("quote_time_vn") or row.get("received_at_utc")) for row in group]
-        parsed = [value for value in parsed if value is not None]
-        session_summaries.append(session_metrics(parsed, board=board_map.get(symbol, "UNKNOWN")))
-
-    valid_count = sum(bool(row.get("is_valid_book")) for row in rows)
-    simulatable_count = sum(bool(row.get("is_simulatable")) for row in rows)
-    provenance_errors = sum(
-        row.get("provider") != "SSI" or row.get("source") != "SSI_FASTCONNECT"
-        for row in rows
-    )
+    hash_total, hash_unique = store.connection.execute(
+        "SELECT count(payload_hash), count(DISTINCT payload_hash) FROM quotes "
+        "WHERE provider='SSI' AND source='SSI_FASTCONNECT' AND payload_hash IS NOT NULL"
+    ).fetchone()
     report = {
         "provider": "SSI", "source": "SSI_FASTCONNECT", "report_mode": "STORED_ORIGINAL",
         "quote_count": total,
-        "symbol_count": len({row.get("symbol") for row in rows if row.get("symbol")}),
+        "symbol_count": len(symbols),
         "mode_counts": dict(mode_counts), "update_type_counts": dict(update_counts),
         "valid_book_count": valid_count,
         "valid_book_ratio": valid_count / total if total else None,
@@ -85,26 +125,26 @@ def write_quality_report(
             },
             "note": "LIVE eligibility is not promoted without SSI unit evidence and a same-board market.flag join.",
         },
-        "complete_snapshot_count": sum(row.get("snapshot_completeness") == "COMPLETE" for row in rows),
-        "partial_update_count": sum(row.get("update_type") == "PARTIAL_BOOK" for row in rows),
+        "complete_snapshot_count": complete_count,
+        "partial_update_count": partial_count,
         "missing_book_field_count": missing,
         "missing_book_field_ratio": missing / (total * len(BOOK_FIELDS)) if total else None,
-        "repeated_payload_hash_count": len(hashes) - len(set(hashes)),
+        "repeated_payload_hash_count": hash_total - hash_unique,
         "note_on_hashes": "Repeated payload hashes are QA signals, not automatic duplicates.",
         "provenance_error_count": provenance_errors,
-        "stale_count": sum(bool(row.get("is_stale")) for row in rows),
+        "stale_count": stale_count,
         "gap_threshold_seconds": gap_threshold_seconds,
         "gap_count": len(gaps), "max_gap_seconds": max(gaps, default=None),
-        "first_received_at_utc": min((row.get("received_at_utc") for row in rows if row.get("received_at_utc")), default=None),
-        "last_received_at_utc": max((row.get("received_at_utc") for row in rows if row.get("received_at_utc")), default=None),
+        "first_received_at_utc": first_received,
+        "last_received_at_utc": last_received,
         "flag_counts": dict(flag_counts),
-        "session_days_observed": len({key[0] for key in session_groups}),
+        "session_days_observed": len(session_days),
         "required_live_session_days": 5,
-        "missing_live_session_days_to_target": max(0, 5 - len({key[0] for key in session_groups})),
-        "session_symbol_windows": len(session_groups),
+        "missing_live_session_days_to_target": max(0, 5 - len(session_days)),
+        "session_symbol_windows": len(session_summaries),
         "full_session_symbol_windows": sum(item["session_status"] == "FULL_SESSION" for item in session_summaries),
-        "full_session_days_observed": len({key[0] for key, item in zip(session_groups, session_summaries) if item["session_status"] == "FULL_SESSION"}),
-        "missing_full_session_days_to_target": max(0, 5 - len({key[0] for key, item in zip(session_groups, session_summaries) if item["session_status"] == "FULL_SESSION"})),
+        "full_session_days_observed": len(full_session_days),
+        "missing_full_session_days_to_target": max(0, 5 - len(full_session_days)),
         "session_downtime_gap_count": sum(item["downtime_gap_count"] for item in session_summaries),
         "max_session_downtime_seconds": max((item["max_downtime_seconds"] for item in session_summaries), default=0),
         "sample_label_integrity": {

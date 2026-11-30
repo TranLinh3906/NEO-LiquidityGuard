@@ -6,52 +6,59 @@
     "1_price_unit": {
       "work_item": "W2.06",
       "status": "FIXED",
-      "verified_quotes": 1742991,
+      "verified_quotes": 3473516,
       "evidence_ref": "SSI_CUSTOMER_SUPPORT_EMAIL_QUOTE_UNITS_FULL_BOOK_2026-11-19"
     },
     "2_quantity_unit": {
       "work_item": "W2.06",
       "status": "FIXED",
-      "verified_quotes": 1742991,
+      "verified_quotes": 3473516,
       "evidence_ref": "SSI_CUSTOMER_SUPPORT_EMAIL_QUOTE_UNITS_FULL_BOOK_2026-11-19"
     },
     "3_market_phase": {
       "work_item": "W2.06/W2.07",
       "status": "PARTIAL_LIVE",
-      "verified_quotes": 228644,
-      "unknown_quotes": 1514347,
+      "verified_quotes": 310648,
+      "unknown_quotes": 3162868,
+      "verified_ratio": 0.08943330043679085,
+      "unknown_ratio": 0.9105666995632091,
       "rule": "Only a same-board SSI market.flag at-or-before quote time can set phase; no clock backfill."
     },
     "4_simulatable_count": {
       "work_item": "W4",
       "status": "FIXED",
-      "count": 208826
+      "count": 263825
     },
     "5_five_live_sessions": {
       "work_item": "W3.07",
       "status": "FIXED",
-      "observed": 5,
+      "observed": 8,
       "required": 5,
       "remaining": 0
     },
     "6_full_session_gap_downtime": {
       "work_item": "W3.07/W3.09",
       "status": "FIXED",
-      "coverage_rows": 641,
-      "rows_with_downtime": 641,
-      "total_detected_downtime_gaps": 18826,
-      "full_session_windows": 156
+      "coverage_rows": 1147,
+      "rows_with_downtime": 1093,
+      "total_detected_downtime_gaps": 32606,
+      "full_session_windows": 304,
+      "full_session_days": 2,
+      "missing_full_session_days_to_target": 3
     },
     "7_multi_session_live_replay": {
       "work_item": "W3.08",
       "status": "FIXED",
-      "session_count": 5,
+      "session_count": 8,
       "session_dates": [
         "2026-11-16",
         "2026-11-18",
         "2026-11-19",
         "2026-11-20",
-        "2026-11-23"
+        "2026-11-23",
+        "2026-11-25",
+        "2026-11-26",
+        "2026-11-27"
       ],
       "mode": "REPLAY preserving original_source_mode=LIVE"
     }

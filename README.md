@@ -8,6 +8,9 @@ LiquidityGuard is a read-only academic tool for capturing SSI FastConnect Market
 - SSI WebSocket: subscribes only to quote and market-flag topics; a collector stores append-only raw JSONL envelopes.
 - Resilience: provider rate-limit awareness, bounded retries, safe error reporting, SDK reconnect, and UI-readable collector health status.
 - Public dashboard modes are `LIVE` and `REPLAY`; synthetic fixtures remain development/test-only.
+- Current evidence: 3,473,516 SSI LIVE quotes, 230 observed symbols and eight
+  session dates. 263,825 snapshots pass the strict W4 simulation gate; phase
+  coverage and downtime are reported without backfilling.
 
 ## Set up and verify
 
@@ -28,7 +31,7 @@ explicit comma-separated list; `ALL` resolves every SSI-classified Stock from
 the saved `securitiesByBoard` catalogue. Full-market streaming can exceed the
 provider's permission or capacity, so VN30 is the bounded default.
 
-Current W2 implementation/evidence is tracked in [the SSI W2 delivery report](docs/w2_ssi_delivery.md). W2 is not accepted until a real VPB/FPT quote is persisted and read back; REST success or a confirmed subscription alone is insufficient.
+Current W2 implementation/evidence is tracked in [the SSI W2 delivery report](docs/w2_ssi_delivery.md). The persistence/readback gate is accepted with 3,473,516 real SSI quotes; authentication or subscription acknowledgement alone would still be insufficient.
 
 ## Process and replay captures
 
@@ -107,11 +110,17 @@ See [the universe catalog](docs/universe_catalog.md) for sector provenance.
 
 ```bash
 python -m pytest -q
+# 79 passed
 # Optional real-browser acceptance and screenshots; keep Streamlit running.
 python -m pip install -e '.[ui-test]'
 python -m playwright install chromium
 python tests/ui_browser_check.py
 ```
+
+Automated UI tests set `LIQUIDITYGUARD_QUOTE_DATABASE` to the compact real-SSI
+REPLAY bundle so they never scan or mutate the 14 GB production store. Normal
+application runs leave this variable unset and continue using
+`data/processed/quotes.sqlite`.
 
 Screenshots are in [outputs/ui](outputs/ui/). The implementation inventory,
 interaction matrix, verification results and remaining data limitations are in

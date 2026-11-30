@@ -14,8 +14,8 @@
 | W2.04 | PASS | Official SDK REST transport provides timeout, GET-only retry, exponential backoff, client rate cap and response-header rate adaptation. Configuration is environment-driven. |
 | W2.05 | PASS_LIVE_REST | Real securities info for VPB/FPT and master data were saved; latest run returned 2,120 master-data items. Summaries can be empty outside the provider update window. |
 | W2.06 | PASS_RAW / UNIT_VERIFIED | REST/WS raw events are persisted with SSI metadata. SSI support confirmed VND prices, share quantities and latest complete book semantics on 19/11/2026; multipliers are `1/1`. |
-| W2.07 | PASS_QUOTE / PHASE_PARTIAL | Secure WebSocket produced 320.102 canonical LIVE quotes over three dates. Market flag is subscribed before quote on connect/reconnect; 35.460 snapshots have verified phase. |
-| W2.08 | PASS_LIVE_READBACK | 320.102 canonical LIVE quotes from 201 observed symbols are persisted and readable. |
+| W2.07 | PASS_QUOTE / PHASE_PARTIAL | Secure WebSocket produced 3.473.516 canonical LIVE quotes over eight dates. Market flag is subscribed before quote on connect/reconnect; 310.648 quotes have verified phase. |
+| W2.08 | PASS_LIVE_READBACK | 3.473.516 canonical LIVE quotes from 230 observed symbols are persisted and readable. |
 | W2.09 | PASS | SDK auto-reconnect, token cycling, re-subscribe, heartbeat and bounded backoff are enabled; reconnect clears the phase joiner until a new flag arrives. |
 | W2.10 | PASS | Runtime status records online/offline, message count, last message, heartbeat count/time, subscriptions and reconnect count. |
 | W2.11 | PASS | Allow-list permits only auth/refresh, Market Data REST, quote and market-flag. Trading, FCO, account, portfolio and orders are absent/blocked. |
@@ -30,8 +30,9 @@
 - WebSocket TLS: `PASS` using verified `certifi` CA bundle; verification was not disabled.
 - Subscription list: `quote.VPB`, `quote.FPT`, `market.flag`.
 - Heartbeat: observed.
-- Canonical LIVE quotes: `320.102` from 201 observed symbols across three dates.
-- Simulatable LIVE snapshots: `35.460`; phase-unknown observation-only snapshots: `284.642`.
+- Canonical LIVE quotes: `3.473.516` from 230 observed symbols across eight dates.
+- Phase-known quotes: `310.648`; simulatable LIVE snapshots: `263.825`;
+  phase-unknown observation-only snapshots: `3.162.868`.
 - Unit policy: `VND_PER_SHARE` and `SHARES`, multipliers `1/1`; evidence reference `SSI_CUSTOMER_SUPPORT_EMAIL_QUOTE_UNITS_FULL_BOOK_2026-11-19`.
 - Market flags on the 18/11/2026 13:25 ICT run: `0`; quote phase is therefore `UNKNOWN` and LIVE simulation remains blocked.
 - Raw envelopes now include `market_phase_source`, `market_phase_board` and `market_phase_received_at`; the joiner uses only same-board flags at or before the quote provider timestamp and resets on reconnect.
@@ -40,8 +41,10 @@ Machine-readable evidence: `outputs/qa/ssi_live_access_check.json`.
 
 The current aggregate evidence verifies authentication, TLS, heartbeat,
 quote/market-flag subscriptions and readback. The strict transport gate is
-`PASS`; W4 is open only for the 35.460 snapshots with both verified units and
-a same-board SSI market phase.
+`PASS`; W4 is open only for the 263.825 snapshots with verified units,
+full-book semantics and an allowed same-board phase. The remaining records
+remain observation-only because they lack an allowed same-board SSI market
+phase.
 
 ## Strict W2 acceptance gate
 

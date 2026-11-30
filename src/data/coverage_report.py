@@ -103,41 +103,78 @@ def write_coverage_report(store: QuoteStore, output: str | Path, *, board_map: d
     coverage. OHLC rows never enter the canonical quote store and therefore cannot
     inflate order-book coverage.
     """
-    groups: dict[tuple[str, str], list[dict]] = {}
-    for row in store.records():
-        observed = row.get("quote_time_vn") or row.get("received_at_utc")
-        trade_date = str(observed or "UNKNOWN")[:10]
-        symbol = row.get("symbol") or "UNKNOWN"
-        groups.setdefault((trade_date, symbol), []).append(row)
-
     records: list[dict] = []
-    for (trade_date, symbol), rows in sorted(groups.items()):
-        times = sorted(filter(None, (_parse_time(row.get("quote_time_vn") or row.get("received_at_utc")) for row in rows)))
+    current_key: tuple[str, str] | None = None
+    times: list[datetime] = []
+    raw_event_ids: set[str] = set()
+    phases: set[str] = set()
+    original_modes: set[str] = set()
+    quote_count = complete = valid = partial = 0
+
+    def finish_group() -> None:
+        nonlocal times, raw_event_ids, phases, original_modes
+        nonlocal quote_count, complete, valid, partial
+        if current_key is None:
+            return
+        trade_date, symbol = current_key
+        times.sort()
         gaps = [(current - previous).total_seconds() for previous, current in zip(times, times[1:])]
-        phases = sorted({row.get("market_phase") for row in rows if row.get("market_phase")})
-        original_modes = sorted({row.get("source_mode") for row in rows if row.get("source_mode")})
-        complete = sum(row.get("snapshot_completeness") == "COMPLETE" for row in rows)
         board = (board_map or {}).get(str(symbol).upper(), "UNKNOWN")
         session = session_metrics(times, board=board, session_windows=session_windows)
         records.append({
             "provider": "SSI", "source": "SSI_FASTCONNECT",
             "trade_date": trade_date, "symbol": symbol,
-            "source_modes": "|".join(original_modes), "quote_count": len(rows),
-            "raw_event_count": len({row.get("raw_event_id") for row in rows if row.get("raw_event_id")}),
+            "source_modes": "|".join(sorted(original_modes)), "quote_count": quote_count,
+            "raw_event_count": len(raw_event_ids),
             "complete_snapshot_count": complete,
-            "valid_snapshot_count": sum(bool(row.get("is_valid_book")) for row in rows),
-            "partial_update_count": sum(row.get("update_type") == "PARTIAL_BOOK" for row in rows),
+            "valid_snapshot_count": valid,
+            "partial_update_count": partial,
             "first_quote_time": times[0].isoformat() if times else "",
             "last_quote_time": times[-1].isoformat() if times else "",
             "observed_span_seconds": (times[-1] - times[0]).total_seconds() if len(times) >= 2 else 0,
             "gap_count_over_60s": sum(gap > 60 for gap in gaps),
             "max_gap_seconds": max(gaps, default=""),
-            "market_phases": "|".join(phases),
+            "market_phases": "|".join(sorted(phases)),
             "board": board,
             **session,
             "coverage_status": session["session_status"],
             "notes": "Session windows are declared expectations; observed quotes do not prove continuous feed coverage. OHLC does not count as L3 quote coverage.",
         })
+        times = []
+        raw_event_ids = set()
+        phases = set()
+        original_modes = set()
+        quote_count = complete = valid = partial = 0
+
+    query = """
+        SELECT received_at_utc, quote_time_vn, symbol, source_mode,
+               raw_event_id, snapshot_completeness, is_valid_book,
+               update_type, market_phase
+          FROM quotes
+         WHERE provider='SSI' AND source='SSI_FASTCONNECT'
+         ORDER BY symbol, received_at_utc, quote_id
+    """
+    for received_at, quote_time, symbol, mode, raw_event_id, completeness, is_valid, update_type, phase in store.connection.execute(query):
+        observed = quote_time or received_at
+        key = (str(observed or "UNKNOWN")[:10], symbol or "UNKNOWN")
+        if key != current_key:
+            finish_group()
+            current_key = key
+        parsed = _parse_time(observed)
+        if parsed is not None:
+            times.append(parsed)
+        if raw_event_id:
+            raw_event_ids.add(raw_event_id)
+        if phase:
+            phases.add(phase)
+        if mode:
+            original_modes.add(mode)
+        quote_count += 1
+        complete += completeness == "COMPLETE"
+        valid += bool(is_valid)
+        partial += update_type == "PARTIAL_BOOK"
+    finish_group()
+    records.sort(key=lambda row: (row["trade_date"], row["symbol"]))
 
     destination = Path(output)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -152,7 +189,7 @@ def write_coverage_report(store: QuoteStore, output: str | Path, *, board_map: d
         "session_windows_expected", "session_status", "coverage_status", "notes",
     ]
     with destination.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer = csv.DictWriter(handle, fieldnames=fields, lineterminator="\n")
         writer.writeheader()
         writer.writerows(records)
     return records
