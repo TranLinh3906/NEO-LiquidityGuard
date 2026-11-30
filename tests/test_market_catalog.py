@@ -1,5 +1,10 @@
+import gzip
+import json
+import sqlite3
+
 from data.market_catalog import normalize_summary,save_summaries,load_latest
-from app.market_data import market_rows,resolve_market_database
+from data.ohlc_history import normalize_bar
+from app.market_data import availability,market_rows,resolve_market_database
 
 
 def test_sdk_summary_aliases_and_missing_values_preserved(tmp_path):
@@ -35,3 +40,19 @@ def test_cloud_market_database_falls_back_to_compact_bundle(tmp_path):
 
     primary.parent.mkdir(parents=True);primary.touch()
     assert resolve_market_database(primary,compact)==primary
+
+
+def test_cloud_availability_counts_compact_l3_daily_and_minute(tmp_path):
+    quotes=tmp_path/"quotes.sqlite"
+    with sqlite3.connect(quotes) as connection:
+        connection.execute("CREATE TABLE quotes(symbol,provider,source,source_mode)")
+        connection.execute("INSERT INTO quotes VALUES ('FPT','SSI','SSI_FASTCONNECT','LIVE')")
+    market=tmp_path/"market.sqlite"
+    save_summaries([{"symbol":"FPT","trading_date":"2026/11/18","close":100}],market)
+    history=tmp_path/"history.jsonl.gz"
+    bar=normalize_bar({"tradingDate":"2026/11/18 09:01:00","close":100},symbol="FPT",timeframe="1m")
+    with gzip.open(history,"wt",encoding="utf-8") as handle:handle.write(json.dumps(bar)+"\n")
+
+    counts=availability(quotes,history,market)
+
+    assert counts=={"quotes":{"FPT":1},"daily":{"FPT":1},"minute":{"FPT":1}}

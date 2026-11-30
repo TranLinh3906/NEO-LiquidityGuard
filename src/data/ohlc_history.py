@@ -3,10 +3,36 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+import gzip
 import hashlib
 import json
 from pathlib import Path
 from typing import Any, Iterable
+
+
+def resolve_history_path(
+    primary: str | Path = "data/processed/ohlc_history.jsonl",
+    compact: str | Path = "data_sample/ssi_ohlc_history.jsonl.gz",
+) -> Path:
+    """Prefer full local OHLC history and fall back to the cloud bundle."""
+    primary_path, compact_path = Path(primary), Path(compact)
+    return primary_path if primary_path.is_file() else compact_path
+
+
+def iter_bars(path: str | Path):
+    """Yield JSONL bars from plain or gzip-compressed storage."""
+    source = Path(path)
+    if not source.is_file():
+        return
+    opener = gzip.open if source.suffix == ".gz" else source.open
+    with opener(source, "rt", encoding="utf-8") if source.suffix == ".gz" else opener("r", encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            try:
+                yield json.loads(line)
+            except json.JSONDecodeError:
+                continue
 
 
 def _text(value: Any) -> str | None:
@@ -54,13 +80,7 @@ def append_bars(path: str | Path, bars: Iterable[dict[str, Any]]) -> int:
 
 def load_bars(path: str | Path, *, symbol: str | None = None, timeframe: str | None = None) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    source = Path(path)
-    if not source.exists():
-        return rows
-    for line in source.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        row = json.loads(line)
+    for row in iter_bars(path):
         if symbol and row.get("symbol") != symbol.upper():
             continue
         if timeframe and row.get("timeframe") != timeframe:

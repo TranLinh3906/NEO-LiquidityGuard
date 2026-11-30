@@ -97,11 +97,17 @@ def simulator(st,ss,vm,rows,status,universe):
 def market_pulse(st,ss,vm,rows,status,universe):
     with st.container(key="lg_card_pulse"):
         st.subheader("Market Pulse")
-        from app.market_data import MARKET_DB,availability,market_rows,render_selected
+        from app.market_data import MARKET_DB,availability,market_rows,render_selected,resolve_market_database
         from data.market_catalog import load_latest
+        from data.ohlc_history import resolve_history_path
+        from app.view_models import resolve_quote_database
         @st.cache_data(show_spinner=False)
         def indexed_counts(signature):return availability()
-        data_paths=[ROOT/"data/processed/quotes.sqlite",ROOT/"data/processed/ohlc_history.jsonl"]
+        data_paths=[
+            resolve_quote_database("REPLAY"),
+            resolve_market_database(),
+            resolve_history_path(ROOT/"data/processed/ohlc_history.jsonl",ROOT/"data_sample/ssi_ohlc_history.jsonl.gz"),
+        ]
         signature=tuple((str(p),p.stat().st_mtime_ns,p.stat().st_size) for p in data_paths if p.exists())
         counts=indexed_counts(signature)
         latest=load_latest(MARKET_DB)
@@ -160,8 +166,8 @@ def market_pulse(st,ss,vm,rows,status,universe):
         st.subheader("Thanh khoản giao dịch lịch sử · OHLCV")
         st.caption("Giá / khối lượng / giá trị giao dịch đã khớp; lưu trữ riêng với quote L3.")
         if st.toggle("Mở phân tích lịch sử",key="show_ohlc"):
-            from data.ohlc_history import load_bars, summarize, intraday_liquidity_windows
-            path=ROOT/"data/processed/ohlc_history.jsonl"
+            from data.ohlc_history import load_bars, summarize, intraday_liquidity_windows,resolve_history_path
+            path=resolve_history_path(ROOT/"data/processed/ohlc_history.jsonl",ROOT/"data_sample/ssi_ohlc_history.jsonl.gz")
             @st.cache_data(show_spinner=False)
             def historical(symbol,mtime):
                 return load_bars(path,symbol=symbol)

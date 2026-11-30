@@ -1,6 +1,7 @@
+import gzip
 import json
 
-from data.ohlc_history import append_bars, intraday_liquidity_windows, normalize_bar, summarize
+from data.ohlc_history import append_bars, intraday_liquidity_windows, load_bars, normalize_bar, resolve_history_path, summarize
 
 
 def test_ohlc_normalization_and_idempotent_append(tmp_path):
@@ -20,3 +21,14 @@ def test_intraday_liquidity_buckets_rank_value():
     ]
     rows = intraday_liquidity_windows(bars)
     assert rows[0]["time_bucket"] == "09:00" and rows[0]["value"] == 400
+
+
+def test_cloud_ohlc_falls_back_to_gzip_and_reads_symbol(tmp_path):
+    primary=tmp_path/"data/processed/ohlc_history.jsonl"
+    compact=tmp_path/"data_sample/ssi_ohlc_history.jsonl.gz"
+    compact.parent.mkdir(parents=True)
+    bar=normalize_bar({"tradingDate":"2026/11/18 09:01:00","close":100},symbol="FPT",timeframe="1m")
+    with gzip.open(compact,"wt",encoding="utf-8") as handle:handle.write(json.dumps(bar)+"\n")
+
+    assert resolve_history_path(primary,compact)==compact
+    assert load_bars(compact,symbol="FPT",timeframe="1m")==[bar]

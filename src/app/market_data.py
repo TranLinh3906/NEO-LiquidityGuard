@@ -6,7 +6,8 @@ import math
 from pathlib import Path
 import sqlite3
 from data.market_catalog import load_latest,load_symbol
-from app.view_models import ROOT
+from data.ohlc_history import iter_bars,resolve_history_path
+from app.view_models import ROOT,resolve_quote_database
 
 PRIMARY_MARKET_DB=ROOT/"data/processed/market_catalog.sqlite"
 COMPACT_MARKET_DB=ROOT/"data_sample/ssi_market_catalog.sqlite"
@@ -28,23 +29,26 @@ def number(value):
     except (TypeError,ValueError):return None
 
 
-def availability(database=None,history_path=None):
-    db=Path(database or ROOT/"data/processed/quotes.sqlite")
+def availability(database=None,history_path=None,market_database=None):
+    db=Path(database) if database is not None else resolve_quote_database("REPLAY")
     quotes={}
     if db.exists():
         with sqlite3.connect(f"file:{db}?mode=ro",uri=True) as connection:
             quotes=dict(connection.execute("SELECT symbol,COUNT(*) FROM quotes WHERE provider='SSI' AND source='SSI_FASTCONNECT' AND source_mode='LIVE' GROUP BY symbol"))
     daily=Counter();minute=Counter()
-    path=Path(history_path or ROOT/"data/processed/ohlc_history.jsonl")
-    if path.exists():
-        with path.open(encoding="utf-8") as handle:
-            for line in handle:
-                if not line.strip():continue
-                try:row=json.loads(line)
-                except ValueError:continue
-                if row.get("provider")!="SSI" or row.get("source_mode")!="HISTORICAL":continue
-                target=daily if row.get("timeframe")=="1d" else minute if row.get("timeframe")=="1m" else None
-                if target is not None:target[row.get("symbol")]+=1
+    market_path=Path(market_database) if market_database is not None else resolve_market_database()
+    if market_path.is_file():
+        with sqlite3.connect(f"file:{market_path}?mode=ro",uri=True) as connection:
+            daily.update(dict(connection.execute("SELECT symbol,COUNT(*) FROM market_daily GROUP BY symbol")))
+    path=Path(history_path) if history_path is not None else resolve_history_path(
+        ROOT/"data/processed/ohlc_history.jsonl", ROOT/"data_sample/ssi_ohlc_history.jsonl.gz"
+    )
+    ohlc_daily=Counter()
+    for row in iter_bars(path):
+        if row.get("provider")!="SSI" or row.get("source_mode")!="HISTORICAL":continue
+        target=ohlc_daily if row.get("timeframe")=="1d" else minute if row.get("timeframe")=="1m" else None
+        if target is not None:target[row.get("symbol")]+=1
+    for symbol,count in ohlc_daily.items():daily[symbol]=max(daily[symbol],count)
     return {"quotes":quotes,"daily":dict(daily),"minute":dict(minute)}
 
 
