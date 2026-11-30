@@ -139,6 +139,15 @@ def test_all_seven_pages_preserve_shared_state_and_live_blocks_simulator(monkeyp
     assert not app.exception
     assert app.session_state["mode"]=="REPLAY"
     assert "SYNTHETIC_TEST" not in str(app.button_group)
+    # The result must be created only after an explicit check. Its audit row
+    # points to the exact same frozen snapshot.
+    app.button(key="run_simulation").click().run(timeout=45)
+    record=app.session_state["simulation_record"]
+    history=app.session_state["simulation_history"]
+    assert record["snapshot_id"]==app.session_state["snapshot_id"]
+    assert record["symbol"]==app.session_state["selected_symbol"]
+    assert record["quantity"]==app.session_state["requested_qty"]
+    assert len(history)==1 and history[0]["Snapshot ID"]==record["snapshot_id"]
     # The real local replay store can exceed one million quote rows; allow
     # enough time for the symbol switch in full-suite CI without weakening
     # the state and navigation assertions below.

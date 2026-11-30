@@ -22,7 +22,7 @@ def workspace(st,ss,universe,context):
     if ss["mode"]=="REPLAY" or ss["page"]=="Replay":
         if dates:
             if ss["selected_date"] not in dates: ss["selected_date"]=dates[-1]
-            st.selectbox("Ngày có dữ liệu",dates,key="selected_date",on_change=lambda:ss.update(snapshot_id=None,playing=False))
+            st.selectbox("Ngày có dữ liệu",dates,key="selected_date",on_change=lambda:ss.update(snapshot_id=None,playing=False,simulation_record=None))
             rows=[r for r in rows if parse_time(r.get("quote_time_vn") or r.get("received_at_utc")).date().isoformat()==ss["selected_date"]]
     ids=[r["quote_id"] for r in rows]
     if ss["snapshot_id"] not in ids or (ss["mode"]=="LIVE" and not ss.get("simulation_record")):
@@ -41,7 +41,7 @@ def workspace(st,ss,universe,context):
             ss["snapshot_id"]=ids[nxt]
             if nxt==len(ids)-1: ss["playing"]=False
         ss["snapshot_picker"]=ss["snapshot_id"]
-        st.select_slider("Timeline · snapshot",options=ids,key="snapshot_picker",format_func=lambda value:local_time(next(r for r in rows if r["quote_id"]==value).get("quote_time_vn"),True),on_change=lambda:ss.update(snapshot_id=ss["snapshot_picker"]))
+        st.select_slider("Timeline · snapshot",options=ids,key="snapshot_picker",format_func=lambda value:local_time(next(r for r in rows if r["quote_id"]==value).get("quote_time_vn"),True),on_change=lambda:ss.update(snapshot_id=ss["snapshot_picker"],simulation_record=None))
     quote=next((r for r in rows if r["quote_id"]==ss["snapshot_id"]),None)
     vm=make_view(quote,ss["mode"],status,ss["trade_side"],ss["requested_qty"],stale_seconds=ss["stale_seconds"])
     compact_label=" · COMPACT SSI REPLAY" if (quote or {}).get("replay_bundle")=="COMPACT_SSI_REPLAY" else ""

@@ -9,6 +9,7 @@ from pathlib import Path
 from app import charts, state
 from app.components import (
     chart_card, empty, fmt, hero, kpis, trade_strip,
+    decision_panel, allocation_table, scenario_comparison, simulation_history,
     execution_hero, execution_controls, execution_results,
     execution_insight, execution_right_rail,
 )
@@ -20,10 +21,14 @@ def dashboard(st,ss,vm,rows,status):
     if not vm["quote"]:
         from app.market_data import render_selected
         render_selected(st,ss,key="dashboard_actual_market")
-    kpis(st,vm,ss)
+    frozen=ss.get("simulation_record")
+    has_run=bool(frozen and frozen.get("mode")==ss["mode"] and frozen.get("symbol")==ss["selected_symbol"])
+    if has_run:
+        vm=make_view(frozen["quote"],frozen["mode"],status,frozen["side"],frozen["quantity"],stale_seconds=ss["stale_seconds"])
     hero(st,vm,ss)
     trade_strip(st,vm,ss)
-    quote,sim=vm["quote"],vm["simulation"]
+    decision_panel(st,vm,ss,has_run=has_run)
+    quote,sim=vm["quote"],vm["simulation"] if has_run else None
     enabled=vm["trust"]["allowed"]
     observable=is_observable_book(quote)
     if not enabled:
@@ -37,14 +42,23 @@ def dashboard(st,ss,vm,rows,status):
                 "Mở snapshot hợp lệ đã lưu ở REPLAY", key="dashboard_open_valid_replay",
                 on_click=state.change_mode, args=(ss,"REPLAY"), type="primary",
             )
+    if has_run:
+        allocation_table(st,vm)
+        scenario_comparison(st,vm,ss)
+    st.markdown('<div class="lg-section-title lg-analysis-heading">Ba biểu đồ phục vụ trực tiếp việc kiểm tra lệnh</div>',unsafe_allow_html=True)
     cols=st.columns(3,gap="small")
     with cols[0]: chart_card(st,"Depth Mirror · Quan sát","depth",charts.depth(quote) if observable else None, "Được vẽ khi book, đơn vị và ba mức hợp lệ. Thiếu market.flag vẫn được ghi rõ và tiếp tục khóa mô phỏng.")
     with cols[1]: chart_card(st,"Sweep Allocation","sweep",charts.sweep(sim) if sim else None,"L1, L2, L3 và phần Chưa đáp ứng; chỉ ba mức giá.")
-    with cols[2]: chart_card(st,"Coverage Curve","coverage",charts.curve(quote,ss["trade_side"],ss["requested_qty"]) if enabled else None,"Coverage = min(depth, Q) / Q × 100. Giữ book cố định: coverage không tăng khi Q tăng.")
+    with cols[2]: chart_card(st,"Coverage Curve","coverage",charts.curve(quote,ss["trade_side"],ss["requested_qty"]) if enabled and has_run else None,"Coverage = min(depth, Q) / Q × 100. Giữ book cố định: coverage không tăng khi Q tăng.")
     points=observation_history_points(rows)
-    cols=st.columns(2,gap="small")
-    with cols[0]: chart_card(st,"Spread Timeline · Quan sát","spread",charts.timeline(points,"spread_bps") if points else None,"Chuỗi quan sát có đơn vị/book hợp lệ; không thay thế market phase. Đường bị ngắt khi thiếu quan sát quá 60 giây.")
-    with cols[1]: chart_card(st,"OBI Timeline · Quan sát","obi",charts.timeline(points,"obi_3",bar=True) if points else None,"Chỉ mô tả lượng chờ trong book; không phải tín hiệu mua/bán và không mở khóa mô phỏng.")
+    with st.expander("Phân tích hỗ trợ · Spread, OBI và depth theo thời gian",expanded=False):
+        kpis(st,vm,ss)
+        cols=st.columns(2,gap="small")
+        enough=len(points)>=2
+        with cols[0]: chart_card(st,"Spread Timeline · Quan sát","spread",charts.timeline(points,"spread_bps") if enough else None,"Cần ít nhất hai snapshot. Chuỗi quan sát không thay thế market phase và bị ngắt tại gap lớn hơn 60 giây.")
+        with cols[1]: chart_card(st,"OBI Timeline · Quan sát","obi",charts.timeline(points,"obi_3",bar=True) if enough else None,"Cần ít nhất hai snapshot. OBI chỉ mô tả lượng chờ, không phải tín hiệu mua/bán.")
+        chart_card(st,"Bid / Ask Depth Timeline · Quan sát","dashboard_depth_timeline",charts.timeline(points,"bid_depth_3",second="ask_depth_3") if enough else None,"So sánh độ sâu hai phía theo thời gian; không suy diễn xác suất khớp.")
+    simulation_history(st,ss)
     with st.expander("ⓘ Công thức & giới hạn mô phỏng"):
         if sim: st.info(explain(vm["metrics"],sim))
         st.write("Mua quét Ask1 → Ask3; bán quét Bid1 → Bid3. VWAP chỉ tính trên lượng đáp ứng; phần còn thiếu không có giá ngoại suy. Mô hình chưa bao gồm hàng đợi, phí, thuế và biến động trong khi thực hiện.")
@@ -295,7 +309,6 @@ def chart_studio(st,ss,vm,rows,status):
 
 def compare_symbols(st, ss, status, universe):
     """Compare executable liquidity across real SSI snapshots only."""
-    import math
     import plotly.graph_objects as go
 
     available = list(dict.fromkeys(row["symbol"] for row in universe))
@@ -306,8 +319,8 @@ def compare_symbols(st, ss, status, universe):
 
     st.markdown(
         '''<section class="lg-compare-hero"><div><small>SSI · LIQUIDITY COMPARISON</small>
-        <h1>So sánh thanh khoản giữa các mã</h1>
-        <p>Đối chiếu khả năng thực thi trên cùng chế độ dữ liệu, ngày giao dịch và khối lượng giả định.</p>
+        <h1>So sánh khả năng thực thi</h1>
+        <p>Đối chiếu dữ liệu quan sát trên cùng chế độ, ngày và khối lượng. Kết quả không phải xếp hạng đầu tư.</p>
         <span>Spread</span><span>Depth L1–L3</span><span>Coverage</span><span>VWAP impact</span></div></section>''',
         unsafe_allow_html=True,
     )
@@ -353,6 +366,7 @@ def compare_symbols(st, ss, status, universe):
             "sector": metadata.get(symbol, {}).get("sector", "UNCLASSIFIED"),
             "trust": view["trust"]["label"], "reason": "",
             "time": local_time(quote.get("quote_time_vn"), True),
+            "time_dt": parse_time(quote.get("quote_time_vn") or quote.get("received_at_utc")),
             "spread": metric.get("spread_bps"), "bid_depth": metric.get("bid_depth_3"),
             "ask_depth": metric.get("ask_depth_3"),
             "depth": (metric.get("bid_depth_3") or 0) + (metric.get("ask_depth_3") or 0),
@@ -361,52 +375,38 @@ def compare_symbols(st, ss, status, universe):
         })
 
     valid = [row for row in records if row.get("coverage") is not None]
-    def normalized(value, values, inverse=False):
-        finite = [float(number) for number in values if number is not None and math.isfinite(float(number))]
-        if value is None or not finite:
-            return 0.0
-        low, high = min(finite), max(finite)
-        score = 1.0 if high == low else (float(value) - low) / (high - low)
-        return 1.0 - score if inverse else score
-
-    for row in valid:
-        row["score"] = 100 * (
-            .25 * normalized(row["spread"], [item["spread"] for item in valid], True)
-            + .25 * normalized(row["depth"], [item["depth"] for item in valid])
-            + .30 * normalized(row["coverage"], [item["coverage"] for item in valid])
-            + .20 * normalized(row["impact"], [item["impact"] for item in valid], True)
-        )
-    valid.sort(key=lambda row: row["score"], reverse=True)
-    rank = {row["symbol"]: index + 1 for index, row in enumerate(valid)}
+    valid.sort(key=lambda row: (-(row.get("coverage") or 0), row.get("impact") or float("inf"), row["symbol"]))
+    timestamps=[row["time_dt"] for row in valid if row.get("time_dt")]
+    time_skew=(max(timestamps)-min(timestamps)).total_seconds() if len(timestamps)>=2 else 0
+    comparable=len(valid)>=2 and time_skew<=60
 
     with st.container(key="lg_card_compare_summary"):
         if valid:
-            best = valid[0]
-            cols = st.columns(5)
-            cols[0].metric("Mã đứng đầu", best["symbol"])
-            cols[1].metric("Điểm thanh khoản", f"{best['score']:.1f}/100")
-            cols[2].metric("Spread", f"{best['spread']:.2f} bps")
-            cols[3].metric("Depth 3 mức", fmt(best["depth"]) + " CP")
-            cols[4].metric("Coverage", f"{best['coverage']:.1f}%")
+            cols = st.columns(4)
+            cols[0].metric("Đủ Data Trust",f"{len(valid)}/{len(records)} mã")
+            cols[1].metric("Khối lượng chung",fmt(ss["requested_qty"])+" CP")
+            cols[2].metric("Độ lệch thời gian",fmt(time_skew)+" giây")
+            cols[3].metric("So sánh trực tiếp","CÓ" if comparable else "KHÔNG")
+            if not comparable:
+                st.warning(f"Các snapshot lệch nhau {fmt(time_skew)} giây hoặc thiếu mã đủ điều kiện. Chỉ hiển thị metadata; không tạo kết luận so sánh trực tiếp.")
         else:
             st.warning("Không có mã nào đủ Data Trust để tính so sánh trong phạm vi đã chọn.")
 
     table = []
     for row in records:
         table.append({
-            "Hạng": rank.get(row["symbol"], "—"), "Mã": row["symbol"], "Sàn": row["board"],
+            "Mã": row["symbol"], "Sàn": row["board"],
             "Ngành": "Chưa phân loại" if row["sector"] == "UNCLASSIFIED" else row["sector"],
-            "Điểm": round(row.get("score", 0), 1) if row.get("score") is not None else None,
             "Spread (bps)": row.get("spread"), "Depth 3 mức (CP)": row.get("depth"),
             "Coverage (%)": row.get("coverage"), "Impact (bps)": row.get("impact"),
             "OBI": row.get("obi"), "Snapshot": row.get("time", "—"), "Data Trust": row["trust"],
         })
     with st.container(key="lg_card_compare_table"):
-        st.subheader("Bảng xếp hạng khả năng thực thi")
+        st.subheader("Bảng đối chiếu khả năng thực thi")
         st.dataframe(table, hide_index=True, width="stretch")
-        st.caption("Điểm chỉ so sánh khả năng thực thi trong nhóm mã đang chọn: Spread 25%, Depth 25%, Coverage 30%, Impact 20%. Không phải khuyến nghị đầu tư.")
+        st.caption("Bảng được sắp theo coverage giảm dần để dễ đọc, không tạo điểm tổng hợp và không phải khuyến nghị mua/bán. Chỉ so sánh trực tiếp khi snapshot đủ gần nhau.")
 
-    if valid:
+    if comparable:
         symbols = [row["symbol"] for row in valid]
         cols = st.columns(3, gap="small")
         spread = go.Figure(go.Bar(x=symbols, y=[row["spread"] for row in valid], marker_color="#9563C4"))
@@ -415,7 +415,7 @@ def compare_symbols(st, ss, status, universe):
         depth.add_bar(name="Ask", x=symbols, y=[row["ask_depth"] for row in valid], marker_color="#F2A0B6")
         execution = go.Figure(go.Scatter(
             x=[row["coverage"] for row in valid], y=[row["impact"] for row in valid], mode="markers+text",
-            text=symbols, textposition="top center", marker={"size": 16, "color": [row["score"] for row in valid], "colorscale": "Purples"},
+            text=symbols, textposition="top center", marker={"size": 16, "color": "#9563C4"},
         ))
         execution.update_xaxes(title="Coverage (%)"); execution.update_yaxes(title="Impact (bps)")
         with cols[0]: chart_card(st, "Spread theo mã", "compare_symbol_spread", charts.style(spread, 260))
@@ -442,9 +442,11 @@ def alerts(st,ss,vm,rows,status):
         q=vm["quote"] or {}
         fields={"Provider":q.get("provider"),"Source":q.get("source"),"Mode":ss["mode"],"Snapshot ID":vm["snapshot_id"],"Raw event ID":q.get("raw_event_id"),"Quote timestamp UTC+7":local_time(q.get("quote_time_vn")),"Quote age · giây":fmt(vm["trust"]["age_seconds"]),"Đơn vị giá":q.get("price_unit"),"Đơn vị khối lượng":q.get("quantity_unit"),"Bằng chứng đơn vị":q.get("unit_evidence_ref"),"Market phase":q.get("market_phase") or "UNKNOWN","Phase source":q.get("market_phase_source") or "UNKNOWN","Book integrity":q.get("is_valid_book"),"Snapshot hoàn chỉnh verified":q.get("complete_book_verified"),"Collector":status.get("state"),"Cập nhật WS UTC+7":local_time(status.get("updated_at_utc"))}
         st.dataframe([{"Điều kiện":k,"Giá trị":str(v) if v is not None else "UNKNOWN"} for k,v in fields.items()],hide_index=True,width="stretch")
-        cols=st.columns(2)
-        cols[0].button("Mở mô phỏng trên Dashboard",key="alert_simulator",on_click=state.navigate,args=(ss,"Dashboard"))
-        cols[1].button("Xem lịch sử liên quan",key="alert_replay",on_click=state.navigate,args=(ss,"Replay"))
+        cols=st.columns(3)
+        cols[0].button("Kiểm tra lệnh",key="alert_simulator",on_click=state.navigate,args=(ss,"Dashboard"),width="stretch")
+        cols[1].button("Xem lịch sử liên quan",key="alert_replay",on_click=state.navigate,args=(ss,"Replay"),width="stretch")
+        if ss["mode"]=="LIVE" and not vm["trust"]["allowed"]:
+            cols[2].button("Dùng REPLAY",key="alert_to_replay",on_click=state.change_mode,args=(ss,"REPLAY"),width="stretch")
         if q.get("quality_flags"): st.caption("Quality flags: "+", ".join(q["quality_flags"]))
         qa=ROOT/"outputs/qa/data_quality.json"
         if qa.exists():

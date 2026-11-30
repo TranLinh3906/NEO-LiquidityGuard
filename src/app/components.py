@@ -5,6 +5,7 @@ from datetime import datetime
 from contextvars import ContextVar
 from app import state
 from app.view_models import VN, local_time, load_quotes, make_view, history_points
+from finance.execution import simulate_sweep
 from ssi_api.symbol_groups import VN30_SYMBOLS
 
 ICON_PATHS = {
@@ -101,11 +102,19 @@ def kpis(st, vm, ss):
 
 
 def hero(st, vm, ss):
-    complete = [bool(vm["quote"]), vm["trust"]["allowed"], bool(vm["simulation"]), bool(vm["simulation"])]
-    steps = ["Dữ liệu đã tải", "Sổ lệnh hợp lệ", "Đã tính mô phỏng", "Có giải thích kết quả"]
-    progress = int(sum(complete)/4*100)
-    items = ''.join(f'<div class="lg-step {"" if passed else "pending"}"><i>{"✓" if passed else "○"}</i>{label}</div>' for passed,label in zip(complete,steps))
-    st.markdown(f'''<div class="lg-hero"><div class="lg-hero-copy"><div class="lg-eyebrow" style="color:#f3c9dd">Your liquidity workspace</div><h1>Execution Lab</h1><p>Thử một khối lượng,<br>hiểu rõ khả năng đáp ứng<br>trong 3 mức giá.</p><div class="lg-hero-badge"><span class="lg-pill">{ss['selected_symbol']} · {vm['trust']['label']}</span></div></div><div class="lg-progress"><strong>Execution Progress <span style="float:right">{progress}%</span></strong><div class="lg-progress-track"><span style="width:{progress}%"></span></div>{items}</div></div>''',unsafe_allow_html=True)
+    trust = vm["trust"]
+    status = "Sẵn sàng kiểm tra" if trust["allowed"] else "Dữ liệu chưa đạt điều kiện"
+    detail = (
+        "Khóa một snapshot SSI, quét tối đa L1–L3 và giải thích phần được đáp ứng."
+        if trust["allowed"] else
+        "Có thể quan sát book, nhưng hệ thống không tính mô phỏng cho đến khi Data Trust đạt gate."
+    )
+    st.markdown(f'''<section class="lg-task-hero">
+      <div><small>KIỂM TRA TRƯỚC LỆNH · CHỈ ĐỌC</small><h1>Ba mức giá có đủ cho lệnh của bạn?</h1>
+      <p>{escape(detail)}</p></div>
+      <aside><span>{escape(ss['selected_symbol'])} · {escape(vm['mode'])}</span><b>{escape(status)}</b>
+      <small>Snapshot {escape(str(vm['snapshot_id'] or 'NO_DATA'))}</small></aside>
+    </section>''',unsafe_allow_html=True)
     mode_control(st,ss)
 
 
@@ -120,16 +129,142 @@ def trade_strip(st, vm, ss):
         cols=st.columns([1.7,1.5,1.7,1.2,1.4,1.5,1.4],gap="small")
         cols[0].markdown('<div class="lg-section-title" style="font-size:15px;padding-top:12px">◎ Trade Simulation</div>',unsafe_allow_html=True)
         ss.setdefault("w_side",ss["trade_side"])
-        cols[1].segmented_control("Chiều",["BUY","SELL"],key="w_side",on_change=lambda:ss.update(trade_side=ss["w_side"] or "BUY"),label_visibility="collapsed")
+        def change_side():
+            ss["trade_side"]=ss["w_side"] or "BUY"
+            ss.pop("simulation_record",None)
+        cols[1].segmented_control("Chiều",["BUY","SELL"],key="w_side",on_change=change_side,label_visibility="collapsed")
         ss.setdefault("w_quantity",ss["requested_qty"])
-        cols[2].number_input("Số lượng CP",min_value=1,step=100,key="w_quantity",on_change=lambda:ss.update(requested_qty=ss["w_quantity"]),label_visibility="collapsed")
-        cols[3].button("Mô phỏng",key="run_simulation",type="primary",disabled=not vm["trust"]["allowed"], on_click=lambda:ss.update(simulation_record={"snapshot_id":vm["snapshot_id"],"quote":dict(vm["quote"]),"mode":vm["mode"],"side":ss["trade_side"],"quantity":ss["requested_qty"]}),width="stretch")
-        sim=vm["simulation"]
+        def change_quantity():
+            ss["requested_qty"]=int(ss["w_quantity"])
+            ss.pop("simulation_record",None)
+        cols[2].number_input("Số lượng CP",min_value=1,step=100,key="w_quantity",on_change=change_quantity,label_visibility="collapsed")
+        def run():
+            simulation = vm.get("simulation")
+            record={"snapshot_id":vm["snapshot_id"],"quote":dict(vm["quote"]),"mode":vm["mode"],"symbol":ss["selected_symbol"],"side":ss["trade_side"],"quantity":ss["requested_qty"]}
+            ss["simulation_record"]=record
+            if simulation:
+                event={
+                    "Thời điểm":local_time((vm.get("quote") or {}).get("quote_time_vn")),
+                    "Mã":ss["selected_symbol"],"Mode":vm["mode"],"BUY/SELL":ss["trade_side"],
+                    "Yêu cầu (CP)":ss["requested_qty"],"Đáp ứng (CP)":simulation["filled_qty"],
+                    "Chưa đáp ứng (CP)":simulation["unfilled_qty"],
+                    "Coverage (%)":round(float(simulation["coverage_ratio"]*100),2),
+                    "VWAP":float(simulation["vwap_filled"]) if simulation["vwap_filled"] is not None else None,
+                    "Impact (bps)":round(float(simulation["slippage_bps"]),3) if simulation.get("slippage_bps") is not None else None,
+                    "Snapshot ID":vm["snapshot_id"],
+                }
+                history=list(ss.get("simulation_history",[]))
+                if not history or history[-1] != event:
+                    history.append(event)
+                ss["simulation_history"]=history[-20:]
+        cols[3].button("Kiểm tra",key="run_simulation",type="primary",disabled=not vm["trust"]["allowed"],on_click=run,width="stretch")
+        frozen=ss.get("simulation_record")
+        sim=vm["simulation"] if frozen and frozen.get("snapshot_id")==vm["snapshot_id"] and frozen.get("quantity")==ss["requested_qty"] else None
         cols[4].metric("VWAP · VND/CP",fmt(sim.get("vwap_filled"),1) if sim else "—")
         cols[5].metric("Đáp ứng · CP",fmt(sim["filled_qty"]) if sim else "—")
         cols[6].metric("Chưa đáp ứng · CP",fmt(sim["unfilled_qty"]) if sim else "—")
         if sim and sim["unfilled_qty"]:
             st.caption(f"⚠ Chỉ đáp ứng {fmt(sim['coverage_ratio']*100,1)}% trong ba mức; còn {fmt(sim['unfilled_qty'])} CP chưa có giá mô phỏng.")
+
+
+def decision_panel(st, vm, ss, *, has_run=False):
+    """Put the pre-trade conclusion and the data gate before supporting analytics."""
+    simulation = vm.get("simulation") if has_run else None
+    trust = vm["trust"]
+    left, right = st.columns([2.15, 1], gap="small")
+    with left:
+        with st.container(key="lg_decision"):
+            st.markdown('<div class="lg-eyebrow">KẾT LUẬN KIỂM TRA LỆNH</div>', unsafe_allow_html=True)
+            if not trust["allowed"]:
+                st.markdown('<div class="lg-decision-status blocked">Không thể mô phỏng trên snapshot này</div>', unsafe_allow_html=True)
+                st.write("Dữ liệu vẫn có thể được quan sát, nhưng chưa đủ điều kiện để tạo kết quả tài chính.")
+            elif not simulation:
+                st.markdown('<div class="lg-decision-status ready">Sẵn sàng kiểm tra</div>', unsafe_allow_html=True)
+                st.write("Chọn BUY/SELL, nhập khối lượng rồi nhấn **Kiểm tra**. Kết quả sẽ được cố định theo snapshot đang hiển thị.")
+            else:
+                levels=sum(fill["filled_qty"]>0 for fill in simulation["level_fills"])
+                coverage=float(simulation["coverage_ratio"]*100)
+                state_text=("Đủ trong L1" if levels==1 and not simulation["unfilled_qty"] else
+                            f"Cần quét L1–L{levels}" if not simulation["unfilled_qty"] else
+                            "Không đủ thanh khoản trong 3 mức")
+                tone="ok" if not simulation["unfilled_qty"] else "warning"
+                st.markdown(f'<div class="lg-decision-status {tone}">{escape(state_text)}</div>',unsafe_allow_html=True)
+                st.markdown(
+                    f"Lệnh **{escape(simulation['side'])} {fmt(simulation['requested_qty'])} CP {escape(ss['selected_symbol'])}** "
+                    f"được đáp ứng **{fmt(simulation['filled_qty'])} CP ({fmt(coverage,1)}%)** trong {levels} mức giá. "
+                    + (f"Còn **{fmt(simulation['unfilled_qty'])} CP** không được định giá; hệ thống không dự đoán L4."
+                       if simulation["unfilled_qty"] else "Toàn bộ khối lượng nằm trong phạm vi quan sát L1–L3."),
+                )
+                metrics=st.columns(4)
+                metrics[0].metric("Coverage",fmt(coverage,1)+"%")
+                metrics[1].metric("VWAP",fmt(simulation.get("vwap_filled"),1))
+                metrics[2].metric("Impact",fmt(simulation.get("slippage_bps"),2)+" bps")
+                metrics[3].metric("Mức đã dùng",str(levels))
+    with right:
+        with st.container(key="lg_trust_gate"):
+            st.markdown('<div class="lg-eyebrow">DATA TRUST GATE</div>',unsafe_allow_html=True)
+            st.markdown(f'<div class="lg-trust-label {"pass" if trust["allowed"] else "fail"}">{escape(trust["label"])}</div>',unsafe_allow_html=True)
+            if trust["allowed"]:
+                st.success("Đơn vị, book, market phase và lineage đạt điều kiện mô phỏng.")
+            else:
+                reasons=trust.get("reasons") or ["Snapshot chưa vượt qua Data Trust"]
+                st.error(reasons[0])
+                if len(reasons)>1:
+                    st.caption(f"Còn {len(reasons)-1} điều kiện chưa đạt. Mở Data Trust để xem bằng chứng.")
+            st.button("Xem bằng chứng Data Trust",key="decision_open_trust",on_click=state.navigate,args=(ss,"Alerts"),width="stretch")
+            if ss["mode"]=="LIVE" and not trust["allowed"]:
+                st.button("Chuyển sang REPLAY hợp lệ",key="decision_to_replay",on_click=state.change_mode,args=(ss,"REPLAY"),width="stretch")
+
+
+def allocation_table(st, vm):
+    simulation=vm.get("simulation")
+    if not simulation:
+        return
+    rows=[]
+    remaining=simulation["requested_qty"]
+    for fill in simulation["level_fills"]:
+        remaining-=fill["filled_qty"]
+        rows.append({"Mức":f"L{fill['level']}","Giá (VND/CP)":float(fill["price"]),"Có sẵn (CP)":fill["available_qty"],"Đã dùng (CP)":fill["filled_qty"],"Còn yêu cầu (CP)":remaining})
+    with st.container(key="lg_allocation"):
+        st.markdown('<div class="lg-section-title">Phân bổ lệnh theo từng mức giá</div>',unsafe_allow_html=True)
+        st.dataframe(rows,hide_index=True,width="stretch")
+        if simulation["unfilled_qty"]:
+            st.caption(f"{fmt(simulation['unfilled_qty'])} CP còn lại không được gán giá vì mô hình dừng sau L3.")
+
+
+def scenario_comparison(st, vm, ss):
+    """Compare two quantities on the exact same frozen order book."""
+    if not vm["trust"]["allowed"] or not vm.get("quote"):
+        return
+    with st.container(key="lg_scenarios"):
+        st.markdown('<div class="lg-section-title">So sánh hai kịch bản khối lượng</div>',unsafe_allow_html=True)
+        controls=st.columns([1.4,2.1])
+        def use_preset():
+            if ss.get("scenario_preset"):
+                ss["scenario_qty"]=int(ss["scenario_preset"])
+        controls[1].segmented_control("Mốc nhanh",[100,500,1_000,5_000,10_000],key="scenario_preset",selection_mode="single",on_change=use_preset)
+        controls[0].number_input("Kịch bản B · CP",min_value=1,max_value=100_000_000,step=100,key="scenario_qty")
+        quantities=[int(ss["requested_qty"]),int(ss["scenario_qty"])]
+        records=[]
+        for label,quantity in zip(("A · hiện tại","B · so sánh"),quantities):
+            sim=simulate_sweep(dict(vm["quote"]),ss["trade_side"],quantity)
+            records.append({"Kịch bản":label,"Khối lượng (CP)":quantity,"Đáp ứng (CP)":sim["filled_qty"],"Chưa đáp ứng (CP)":sim["unfilled_qty"],"Coverage (%)":round(float(sim["coverage_ratio"]*100),2),"Số mức":sum(fill["filled_qty"]>0 for fill in sim["level_fills"]),"VWAP":float(sim["vwap_filled"]) if sim["vwap_filled"] is not None else None,"Impact (bps)":round(float(sim["slippage_bps"]),3) if sim.get("slippage_bps") is not None else None})
+        st.dataframe(records,hide_index=True,width="stretch")
+        a,b=records
+        if b["Khối lượng (CP)"]>a["Khối lượng (CP)"]:
+            st.info(f"Khi tăng từ {fmt(a['Khối lượng (CP)'])} lên {fmt(b['Khối lượng (CP)'])} CP, coverage thay đổi từ {fmt(a['Coverage (%)'],1)}% xuống {fmt(b['Coverage (%)'],1)}%; số mức sử dụng thay đổi từ {a['Số mức']} lên {b['Số mức']}.")
+
+
+def simulation_history(st, ss):
+    history=ss.get("simulation_history",[])
+    with st.expander(f"Lịch sử kiểm tra trong phiên · {len(history)} kết quả",expanded=False):
+        if not history:
+            st.caption("Chưa có kết quả. Lịch sử này chỉ lưu trong phiên trình duyệt và không phải lịch sử giao dịch.")
+            return
+        st.dataframe(list(reversed(history)),hide_index=True,width="stretch")
+        import csv, io
+        output=io.StringIO(); writer=csv.DictWriter(output,fieldnames=list(history[0])); writer.writeheader(); writer.writerows(history)
+        st.download_button("Xuất lịch sử CSV",output.getvalue(),file_name="liquidityguard_simulation_history.csv",mime="text/csv")
 
 
 def empty(st, message="Chưa đủ dữ liệu để vẽ", detail="Xem Alerts để kiểm tra đơn vị, trạng thái phiên và snapshot."):
@@ -151,13 +286,13 @@ def chart_card(st, title, key, fig=None, help_text=None):
 def right_rail(st,ss,vm,rows,status,universe):
     with st.container(key="lg_card_quick"):
         st.markdown('<div class="lg-section-title">ϟ Quick Tasks</div>',unsafe_allow_html=True)
-        st.button("▷  Mô phỏng trên Dashboard  ›",key="quick_simulate",width="stretch",on_click=state.navigate,args=(ss,"Dashboard"))
+        st.button("Kiểm tra một lệnh",key="quick_simulate",width="stretch",on_click=state.navigate,args=(ss,"Dashboard"))
         def replay():
             state.change_mode(ss,"REPLAY"); state.navigate(ss,"Replay")
-        st.button("↶  Phát lại một phiên  ›",key="quick_replay",width="stretch",on_click=replay)
+        st.button("Phát lại một phiên",key="quick_replay",width="stretch",on_click=replay)
         def compare():
-            ss["compare_open"]=True; state.navigate(ss,"Charts")
-        st.button("▱  So sánh thanh khoản  ›",key="quick_compare",width="stretch",on_click=compare)
+            state.navigate(ss,"So sánh mã")
+        st.button("So sánh khả năng thực thi",key="quick_compare",width="stretch",on_click=compare)
     with st.container(key="lg_card_watchlist"):
         st.markdown('<div class="lg-section-title">▥ Watchlist</div>',unsafe_allow_html=True)
         from app.market_data import MARKET_DB

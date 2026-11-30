@@ -11,6 +11,7 @@ DEFAULTS = {
     "selected_session": "Cả ngày",
     "density": "Thoải mái", "number_format": "1.234,56", "watchlist": DEFAULT_WATCHLIST,
     "compare_symbols": ["FPT", "VPB", "SSI", "HPG", "VNM"],
+    "scenario_qty": 5_000, "simulation_history": [],
     "stale_seconds": 60, "compare_snapshot_id": None, "compare_open": False,
 }
 

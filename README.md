@@ -93,14 +93,21 @@ be hidden with the availability toggle. Refresh with:
 PYTHONPATH=src python -m ssi_api.market_catalog_collect
 ```
 
-Open http://localhost:8503 for the restored multi-page dashboard. The default mode is
-**REPLAY** and the public UI exposes only LIVE/REPLAY. Change the symbol through
-the search/filter bar or Watchlist. The seven pages are Dashboard,
-Market Pulse, Replay, Charts, So sánh mã, Alerts and Settings. They share symbol,
-mode, date/snapshot, BUY/SELL and quantity. The Replay page selects only dates
-actually stored, with Play/Pause/speed and A/B comparison. Dashboard contains
-the read-only three-level simulation, coverage, VWAP and execution-impact flow.
-All pages use one shared navigation and workspace shell.
+Open http://localhost:8503 for the multi-page product workspace. The default
+mode is **REPLAY** and the public UI exposes only LIVE/REPLAY. Dashboard is a
+pre-trade check rather than a chart gallery: choose a symbol, BUY/SELL and
+quantity, then press **Kiểm tra** to freeze one SSI snapshot. The result explains
+coverage, filled/unfilled quantity, VWAP, impact and exactly which L1–L3 levels
+were used. A second quantity can be compared on the same frozen book; no L4
+price is invented. Data Trust is an enforceable gate and offers a direct route
+to evidence or a valid REPLAY when LIVE is unavailable.
+
+The seven pages remain Dashboard, Market Pulse, Replay, Charts, So sánh mã,
+Alerts and Settings. They share symbol, mode, date/snapshot, BUY/SELL and
+quantity. Supporting Spread/OBI/depth timelines are collapsed below the primary
+task. The comparison page reports observable execution measures without a
+combined “best stock” score or investment recommendation. Simulation history is
+browser-session-only, exportable as CSV and explicitly not an order history.
 
 The UI reads canonical SSI quotes and collector status independently of the
 collector. LIVE is refreshed every five seconds and stays blocked when offline,
