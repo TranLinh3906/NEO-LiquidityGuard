@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import sqlite3
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from data.quote_store import QuoteStore
 
@@ -30,6 +31,19 @@ def latest_capture_symbols(reports_root: Path) -> tuple[list[str], str]:
     return symbols, path.name
 
 
+def utc_bounds_for_trade_date(trade_date: str) -> tuple[str, str]:
+    """Return indexed UTC receive-time bounds for one Vietnam trading day."""
+    local_tz = ZoneInfo("Asia/Ho_Chi_Minh")
+    normalized_date = trade_date.replace("/", "-")
+    local_start = datetime.strptime(normalized_date, "%Y-%m-%d").replace(tzinfo=local_tz)
+    local_end = local_start + timedelta(days=1)
+
+    def utc_text(value: datetime) -> str:
+        return value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+    return utc_text(local_start), utc_text(local_end)
+
+
 def sampled_quotes(connection: sqlite3.Connection, symbols: list[str], trade_date: str, samples: int) -> list[dict[str, Any]]:
     """Sample each symbol through the indexed symbol/time path.
 
@@ -38,15 +52,17 @@ def sampled_quotes(connection: sqlite3.Connection, symbols: list[str], trade_dat
     ``idx_quotes_symbol_time`` and keep bundle generation practical.
     """
     selected: list[dict[str, Any]] = []
+    received_from, received_until = utc_bounds_for_trade_date(trade_date)
     for symbol in symbols:
         rows = connection.execute(
             """
             SELECT quote_json FROM quotes INDEXED BY idx_quotes_symbol_time
             WHERE symbol=? AND provider='SSI' AND source='SSI_FASTCONNECT'
+              AND received_at_utc>=? AND received_at_utc<?
               AND source_mode='LIVE' AND quote_time_vn LIKE ? AND is_simulatable=1
             ORDER BY received_at_utc, quote_id
             """,
-            (symbol, f"{trade_date}%"),
+            (symbol, received_from, received_until, f"{trade_date}%"),
         ).fetchall()
         count = len(rows)
         if not count:
@@ -57,18 +73,20 @@ def sampled_quotes(connection: sqlite3.Connection, symbols: list[str], trade_dat
 
 
 def observation_fallback(connection: sqlite3.Connection, symbol: str, trade_date: str) -> dict[str, Any] | None:
+    received_from, received_until = utc_bounds_for_trade_date(trade_date)
     row = connection.execute(
         """
         SELECT quote_json FROM quotes INDEXED BY idx_quotes_symbol_time
         WHERE provider='SSI' AND source='SSI_FASTCONNECT' AND source_mode='LIVE'
-          AND symbol=? AND quote_time_vn LIKE ? AND is_valid_book=1
+          AND symbol=? AND received_at_utc>=? AND received_at_utc<?
+          AND quote_time_vn LIKE ? AND is_valid_book=1
           AND json_extract(quote_json,'$.snapshot_completeness')='COMPLETE'
           AND json_extract(quote_json,'$.complete_book_verified')=1
           AND json_extract(quote_json,'$.price_unit')='VND_PER_SHARE'
           AND json_extract(quote_json,'$.quantity_unit')='SHARES'
         ORDER BY received_at_utc DESC, quote_id DESC LIMIT 1
         """,
-        (symbol, f"{trade_date}%"),
+        (symbol, received_from, received_until, f"{trade_date}%"),
     ).fetchone()
     return json.loads(row[0]) if row else None
 

@@ -1,24 +1,40 @@
 {
   "schema_version": "1.0",
   "bundle": "COMPACT_SSI_REPLAY",
-  "generated_at_utc": "2026-11-20T12:10:08Z",
+  "generated_at_utc": "2026-11-28T08:08:46Z",
   "provider": "SSI",
   "source": "SSI_FASTCONNECT",
   "display_mode": "REPLAY",
   "original_source_mode": "LIVE",
-  "capture_report": "ssi_capture_afternoon_20261120_230symbols.json",
+  "capture_report": "ssi_capture_afternoon_20261127_230symbols.json",
   "trade_dates": [
+    "2026/11/16",
+    "2026/11/18",
     "2026/11/19",
-    "2026/11/20"
+    "2026/11/20",
+    "2026/11/23",
+    "2026/11/25",
+    "2026/11/26",
+    "2026/11/27"
   ],
   "requested_symbol_count": 230,
   "observed_symbol_count": 230,
   "symbols_without_rows": [],
   "samples_per_symbol_per_day": 12,
-  "row_count": 4160,
-  "simulatable_rows": 4145,
-  "observation_only_rows": 15,
+  "row_count": 10555,
+  "simulatable_rows": 10423,
+  "observation_only_rows": 132,
   "per_date": {
+    "2026/11/16": {
+      "rows": 2,
+      "simulatable_rows": 0,
+      "observation_only_rows": 2
+    },
+    "2026/11/18": {
+      "rows": 2,
+      "simulatable_rows": 0,
+      "observation_only_rows": 2
+    },
     "2026/11/19": {
       "rows": 1997,
       "simulatable_rows": 1990,
@@ -28,6 +44,26 @@
       "rows": 2163,
       "simulatable_rows": 2155,
       "observation_only_rows": 8
+    },
+    "2026/11/23": {
+      "rows": 2067,
+      "simulatable_rows": 2064,
+      "observation_only_rows": 3
+    },
+    "2026/11/25": {
+      "rows": 1249,
+      "simulatable_rows": 1144,
+      "observation_only_rows": 105
+    },
+    "2026/11/26": {
+      "rows": 2019,
+      "simulatable_rows": 2015,
+      "observation_only_rows": 4
+    },
+    "2026/11/27": {
+      "rows": 1056,
+      "simulatable_rows": 1055,
+      "observation_only_rows": 1
     }
   },
   "policy": "Only persisted real SSI LIVE quotes are sampled. No synthetic rows and no market-phase backfill are permitted."
