@@ -85,12 +85,16 @@ def render_selected(st,ss,*,key="selected_market"):
     if not rows:return
     row=rows[-1]
     with st.container(key="lg_card_"+key):
-        st.subheader(f"Dữ liệu giao dịch SSI · {ss['selected_symbol']}")
-        st.caption(f"REST đã lưu · phiên {row['trading_date']} · nguồn SSI_FASTCONNECT · độc lập với chế độ mô phỏng {ss['mode']}")
+        st.markdown(f"""
+        <div class="lg-market-section-head compact">
+          <div><small>SELECTED SYMBOL</small><h2>Dữ liệu giao dịch SSI · {ss['selected_symbol']}</h2></div>
+          <p>REST đã lưu · phiên {row['trading_date']} · SSI FastConnect</p>
+        </div>
+        """,unsafe_allow_html=True)
         cols=st.columns(4)
         for col,label,value in zip(cols,["Giá đóng cửa SSI","Thay đổi %","Khối lượng khớp SSI","Giá trị giao dịch SSI"],[number(row.get("close")),number(row.get("price_change_pct")),number(row.get("volume")),number(row.get("value"))]):
             col.metric(label,fmt(value,2 if label=="Thay đổi %" else 0))
         if len(rows)>1:
             fig=go.Figure(go.Scatter(x=[r["trading_date"] for r in rows],y=[number(r.get("close")) for r in rows],mode="lines+markers",name="Đóng cửa",line_color=charts.PURPLE))
             st.plotly_chart(charts.style(fig,210),width="stretch",key=key+"_close")
-        st.caption("Giá/khối lượng/giá trị giữ theo phản hồi SSI. Phần này thống kê giao dịch đã khớp; mô phỏng L3 vẫn theo kiểm chứng riêng.")
+        st.caption(f"Giá/khối lượng/giá trị giữ theo phản hồi SSI · độc lập với chế độ mô phỏng {ss['mode']} · mô phỏng L3 vẫn theo kiểm chứng riêng.")
