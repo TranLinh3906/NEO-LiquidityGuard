@@ -47,3 +47,24 @@ def test_cloud_universe_falls_back_to_capture_and_coverage_without_raw(tmp_path)
     assert [row["board"] for row in scoped] == ["HOSE", "UPCOM"]
     assert all(row["sector"] == "UNCLASSIFIED" for row in scoped)
     assert all(row["sector_source"] == "CAPTURE_REPORT_ONLY" for row in scoped)
+
+
+def test_cloud_universe_uses_compact_ssi_board_company_and_sector(tmp_path):
+    compact = tmp_path / "ssi_security_catalog.json"
+    compact.write_text(json.dumps({
+        "provider": "SSI",
+        "securities": [{
+            "symbol": "AAA", "board": "HOSE", "sector": "Nhựa, cao su & sợi",
+            "sector_source": "SSI_ICB", "company_name": "Công ty Cổ phần Nhựa An Phát Xanh",
+            "stock_type": "Stock", "index_group": None,
+        }],
+    }))
+
+    rows = load_universe(tmp_path / "missing-raw", tmp_path / "missing-overrides.csv", compact)
+
+    assert rows == [{
+        "symbol": "AAA", "board": "HOSE", "sector": "Nhựa, cao su & sợi",
+        "sector_source": "SSI_ICB", "company_name": "Công ty Cổ phần Nhựa An Phát Xanh",
+        "stock_type": "Stock", "index_group": None,
+        "board_label": "HOSE — Sở GDCK TP.HCM",
+    }]

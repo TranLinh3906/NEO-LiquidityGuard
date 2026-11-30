@@ -23,9 +23,34 @@ def _sector_overrides(path: Path) -> dict[str, str]:
         return {row["symbol"].strip().upper(): row["sector"].strip() for row in csv.DictReader(handle) if row.get("symbol") and row.get("sector")}
 
 
+def _compact_catalog(path: Path) -> list[dict[str, Any]]:
+    """Load the metadata-only SSI catalogue committed for cloud deployments."""
+    if not path.is_file():
+        return []
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(payload, dict):
+        return []
+    rows = payload.get("securities")
+    if payload.get("provider") != "SSI" or not isinstance(rows, list):
+        return []
+    output: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        symbol = str(row.get("symbol") or "").strip().upper()
+        board = str(row.get("board") or "").strip().upper()
+        if symbol and board in EQUITY_BOARDS:
+            output.append({**row, "symbol": symbol, "board": board, "board_label": BOARD_LABELS[board]})
+    return sorted(output, key=lambda row: row["symbol"])
+
+
 def load_universe(
     raw_root: str | Path = "data/raw/rest",
     overrides_path: str | Path = "data/universe/sector_overrides.csv",
+    compact_path: str | Path | None = "data_sample/ssi_security_catalog.json",
 ) -> list[dict[str, Any]]:
     """Load every symbol from the latest non-empty SSI masterdata capture.
 
@@ -70,6 +95,13 @@ def load_universe(
     for symbol,info in info_by_symbol.items():
         if symbol not in master and info.get("board") in EQUITY_BOARDS:
             master[symbol]={"symbol":symbol,"board":info["board"],"trading_date":None,"ref_price":None}
+    # Streamlit Community Cloud intentionally excludes multi-gigabyte raw
+    # captures.  The committed catalogue contains only SSI metadata (no
+    # credentials, orders or fabricated prices) and restores exchange/ICB
+    # labels there.  Local raw metadata remains the primary source.
+    if not master:
+        return _compact_catalog(Path(compact_path)) if compact_path is not None else []
+
     universe: list[dict[str, Any]] = []
     for item in master.values():
         symbol = str(item.get("symbol") or "").strip().upper()

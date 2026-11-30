@@ -81,9 +81,15 @@ def main():
     inject(st,ss["density"])
     @st.cache_data(show_spinner=False)
     def cached_universe(signature):
-        full = load_universe(ROOT/"data/raw/rest",ROOT/"data/universe/sector_overrides.csv")
+        full = load_universe(
+            ROOT/"data/raw/rest",
+            ROOT/"data/universe/sector_overrides.csv",
+            ROOT/"data_sample/ssi_security_catalog.json",
+        )
         return restrict_to_latest_capture(full, ROOT/"outputs/qa")
     source_paths=list((ROOT/"data/raw/rest").glob("*.jsonl"))+list((ROOT/"outputs/qa").glob("ssi_capture_*.json"))
+    compact_catalog=ROOT/"data_sample/ssi_security_catalog.json"
+    if compact_catalog.is_file():source_paths.append(compact_catalog)
     signature=tuple((str(p),p.stat().st_mtime_ns,p.stat().st_size) for p in source_paths)
     universe=cached_universe(signature)
     if not universe:
