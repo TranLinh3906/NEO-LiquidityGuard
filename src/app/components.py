@@ -54,27 +54,28 @@ def header(st, ss):
 def controls(st, ss, universe):
     all_symbols = list(dict.fromkeys(row["symbol"] for row in universe)) or list(VN30_SYMBOLS)
     capture_date = universe[0].get("capture_date", "—") if universe else "—"
-    with st.expander(f"⌕  {ss['selected_symbol']} · {ss['mode']} · {ss['trade_side']} {fmt(ss['requested_qty'])} CP   |   Tìm mã & bộ lọc", expanded=ss["page"]=="Market Pulse"):
-        cols = st.columns([1.0,.9,1.0,1.4,2.0,1.2])
-        kinds=["Stock","ALL"]+sorted({r.get("stock_type","UNKNOWN") for r in universe}-{"Stock"})
-        kind=cols[0].selectbox("Loại mã",kinds,format_func=lambda x:"Cổ phiếu" if x=="Stock" else "Tất cả loại" if x=="ALL" else x,key="w_type")
-        board = cols[1].selectbox("Sàn", ["Tất cả","HOSE","HNX","UPCOM"], key="w_board")
-        group = cols[2].selectbox("Rổ chỉ số", ["Tất cả","VN30"], key="w_group")
-        base=[r for r in universe if (kind=="ALL" or r.get("stock_type")==kind) and (board=="Tất cả" or r["board"]==board) and (group=="Tất cả" or r.get("index_group")==group)]
-        sectors = sorted({r["sector"] for r in base})
-        if ss.get("w_sector") not in ["Tất cả"]+sectors:ss["w_sector"]="Tất cả"
-        sector = cols[3].selectbox("Ngành",["Tất cả"]+sectors, format_func=lambda x:"Chưa phân loại" if x=="UNCLASSIFIED" else x,key="w_sector")
-        options = [r["symbol"] for r in base if sector=="Tất cả" or r["sector"]==sector]
-        options = list(dict.fromkeys(options))
-        if not options:
-            options = all_symbols
-        # Keep the selection coherent when an exchange/sector filter changes.
-        if ss["selected_symbol"] not in options:
-            state.select_symbol(ss,options[0])
-        ss["w_symbol"] = ss["selected_symbol"]
-        cols[4].selectbox("Tìm mã chứng khoán",options,key="w_symbol",on_change=lambda:state.select_symbol(ss,ss["w_symbol"]),help="Gõ ticker để tìm trong universe SSI")
-        cols[5].button("☆ Thêm watchlist",width="stretch",on_click=lambda:ss.update(watchlist=list(dict.fromkeys(ss["watchlist"]+[ss["selected_symbol"]]))))
-        st.caption(f"{len(options):,} mã trong bộ lọc · phạm vi capture {len(all_symbols):,} mã ngày {capture_date} · ngành thiếu dữ liệu được ghi Chưa phân loại.")
+    with st.container(key="lg_filters"):
+        with st.expander(f"⌕  {ss['selected_symbol']} · {ss['mode']} · {ss['trade_side']} {fmt(ss['requested_qty'])} CP   |   Tìm mã & bộ lọc", expanded=ss["page"]=="Market Pulse"):
+            cols = st.columns([1.0,.9,1.0,1.4,2.0,1.2])
+            kinds=["Stock","ALL"]+sorted({r.get("stock_type","UNKNOWN") for r in universe}-{"Stock"})
+            kind=cols[0].selectbox("Loại mã",kinds,format_func=lambda x:"Cổ phiếu" if x=="Stock" else "Tất cả loại" if x=="ALL" else x,key="w_type")
+            board = cols[1].selectbox("Sàn", ["Tất cả","HOSE","HNX","UPCOM"], key="w_board")
+            group = cols[2].selectbox("Rổ chỉ số", ["Tất cả","VN30"], key="w_group")
+            base=[r for r in universe if (kind=="ALL" or r.get("stock_type")==kind) and (board=="Tất cả" or r["board"]==board) and (group=="Tất cả" or r.get("index_group")==group)]
+            sectors = sorted({r["sector"] for r in base})
+            if ss.get("w_sector") not in ["Tất cả"]+sectors:ss["w_sector"]="Tất cả"
+            sector = cols[3].selectbox("Ngành",["Tất cả"]+sectors, format_func=lambda x:"Chưa phân loại" if x=="UNCLASSIFIED" else x,key="w_sector")
+            options = [r["symbol"] for r in base if sector=="Tất cả" or r["sector"]==sector]
+            options = list(dict.fromkeys(options))
+            if not options:
+                options = all_symbols
+            # Keep the selection coherent when an exchange/sector filter changes.
+            if ss["selected_symbol"] not in options:
+                state.select_symbol(ss,options[0])
+            ss["w_symbol"] = ss["selected_symbol"]
+            cols[4].selectbox("Tìm mã chứng khoán",options,key="w_symbol",on_change=lambda:state.select_symbol(ss,ss["w_symbol"]),help="Gõ ticker để tìm trong universe SSI")
+            cols[5].button("☆ Thêm watchlist",width="stretch",on_click=lambda:ss.update(watchlist=list(dict.fromkeys(ss["watchlist"]+[ss["selected_symbol"]]))))
+            st.caption(f"{len(options):,} mã trong bộ lọc · phạm vi capture {len(all_symbols):,} mã ngày {capture_date} · ngành thiếu dữ liệu được ghi Chưa phân loại.")
     count=sum(r.get("stock_type")=="Stock" for r in universe)
     if ss["page"]!="Market Pulse":
         st.button(f"▥ Mở danh mục đã capture · {count:,} cổ phiếu",key="open_market_universe",width="stretch",on_click=state.navigate,args=(ss,"Market Pulse"))

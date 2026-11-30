@@ -461,7 +461,7 @@ def settings(st,ss,status):
         st.number_input("Ngưỡng STALE cho LIVE · giây",min_value=5,max_value=300,step=5,key="stale_seconds")
         st.caption("Timezone: Asia/Ho_Chi_Minh (UTC+7) · Provider: SSI FastConnect · Quyền: Market Data read-only")
         st.subheader("Giao diện · Design tokens")
-        for name,color in [("Deep Plum","#3E2F4F"),("Dusty Lavender","#BDAFD1"),("Soft Lilac","#DCCFF0"),("Warm Sand","#D7B38C"),("Cream Beige","#F2E6D7"),("Blush Pink","#F3C9DD")]:
+        for name,color in [("Deep Plum","#3E2F4F"),("Royal Violet","#9563C4"),("Dusty Lavender","#BDAFD1"),("Orchid Fog","#CBB6DF"),("Soft Lilac","#DCCFF0"),("Purple Mist","#EEE6F5"),("Blush Pink","#F3C9DD")]:
             st.markdown(f'<span class="lg-pill" style="background:{color};color:{"white" if name=="Deep Plum" else "#30243C"}">{name} · {color}</span>',unsafe_allow_html=True)
         preferences={key:ss[key] for key in ["density","number_format","watchlist","stale_seconds"]}
         st.download_button("↓ Lưu bố cục và tùy chọn",json.dumps(preferences,ensure_ascii=False,indent=2),file_name="liquidityguard_preferences.json",mime="application/json")
