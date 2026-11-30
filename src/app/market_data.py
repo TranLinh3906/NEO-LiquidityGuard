@@ -8,7 +8,17 @@ import sqlite3
 from data.market_catalog import load_latest,load_symbol
 from app.view_models import ROOT
 
-MARKET_DB=ROOT/"data/processed/market_catalog.sqlite"
+PRIMARY_MARKET_DB=ROOT/"data/processed/market_catalog.sqlite"
+COMPACT_MARKET_DB=ROOT/"data_sample/ssi_market_catalog.sqlite"
+
+
+def resolve_market_database(primary=PRIMARY_MARKET_DB, compact=COMPACT_MARKET_DB):
+    """Prefer the full local store and use the real-SSI cloud bundle otherwise."""
+    primary=Path(primary);compact=Path(compact)
+    return primary if primary.is_file() else compact
+
+
+MARKET_DB=resolve_market_database()
 
 
 def number(value):

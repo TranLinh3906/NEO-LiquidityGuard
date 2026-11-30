@@ -17,7 +17,7 @@ def normalize_summary(row):
         "volume": field("totalMatch", "total_match", "volume"),
         "value": field("totalMatchValue", "total_match_value", "value"),
         "price_change": field("priceChange", "price_change"),
-        "price_change_pct": field("priceChangePercentage", "price_change_percentage", "price_change_percent"),
+        "price_change_pct": field("priceChangePercentage", "price_change_pct", "price_change_percentage", "price_change_percent"),
         "provider": "SSI", "source": "SSI_FASTCONNECT", "source_mode": "HISTORICAL_REST",
     }
 
