@@ -1,0 +1,12 @@
+{
+  "compact_banner": true,
+  "banner_height_px": 108,
+  "one_filter_surface": true,
+  "simulation_context_removed": true,
+  "full_width_without_dashboard_rail": true,
+  "liquidity_map_visible": true,
+  "table_modes_visible": true,
+  "order_book_precedes_history": true,
+  "streamlit_exceptions": [],
+  "horizontal_scroll": false
+}

@@ -119,6 +119,7 @@ def test_symbol_and_mode_transitions_discard_incompatible_snapshot():
 
 def test_synthetic_execution_lab_supports_any_captured_symbol_and_chart_invariants():
     from app import charts
+    from app.components import book_thresholds, scenario_explanation
     quote = synthetic_quotes("HPG")[-1]
     view = make_view(quote,"SYNTHETIC_TEST",{"state":"offline"},"BUY",10_000)
     assert view["trust"]["allowed"]
@@ -127,6 +128,22 @@ def test_synthetic_execution_lab_supports_any_captured_symbol_and_chart_invarian
     assert all(fill["level"] <= 3 for fill in simulation["level_fills"])
     coverage = coverage_points(quote,"BUY",10_000)
     assert all(a["coverage"] >= b["coverage"] for a,b in zip(coverage,coverage[1:]))
+    thresholds = book_thresholds(quote, "BUY")
+    assert thresholds["L1"] == quote["ask_qty_1"]
+    assert thresholds["L1–L2"] == quote["ask_qty_1"] + quote["ask_qty_2"]
+    assert thresholds["Vượt L1–L3"] > thresholds["L1–L3"]
+    assert {thresholds["L1"], thresholds["L1–L2"], thresholds["L1–L3"]} <= {point["quantity"] for point in coverage_points(quote,"BUY",10_000)}
+    curve = charts.curve(quote, "BUY", 10_000)
+    annotations = " ".join(str(item.text) for item in curve.layout.annotations)
+    assert "Đủ tại L1" in annotations and "Dùng thêm L2–L3" in annotations and "Thiếu độ sâu" in annotations
+    unchanged = {
+        "Khối lượng (CP)": 600, "Coverage (%)": 100, "Số mức": 1,
+        "VWAP": 30_000.0, "Impact (bps)": 0.0, "Chưa đáp ứng (CP)": 0,
+    }
+    larger = {**unchanged, "Khối lượng (CP)": 5_000}
+    explanation = scenario_explanation(unchanged, larger)
+    assert "vẫn được đáp ứng hoàn toàn tại L1" in explanation
+    assert "Giá bình quân và mức chênh lệch giá không thay đổi" in explanation
 
 
 def test_all_seven_pages_preserve_shared_state_and_live_blocks_simulator(monkeypatch):

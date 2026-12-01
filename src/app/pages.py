@@ -45,10 +45,11 @@ def dashboard(st,ss,vm,rows,status):
     if has_run:
         allocation_table(st,vm)
         scenario_comparison(st,vm,ss)
-    st.markdown('<div class="lg-section-title lg-analysis-heading">Ba biểu đồ phục vụ trực tiếp việc kiểm tra lệnh</div>',unsafe_allow_html=True)
     cols=st.columns(3,gap="small")
     with cols[0]: chart_card(st,"Depth Mirror · Quan sát","depth",charts.depth(quote) if observable else None, "Được vẽ khi book, đơn vị và ba mức hợp lệ. Thiếu market.flag vẫn được ghi rõ và tiếp tục khóa mô phỏng.")
-    with cols[1]: chart_card(st,"Sweep Allocation","sweep",charts.sweep(sim) if sim else None,"L1, L2, L3 và phần Chưa đáp ứng; chỉ ba mức giá.")
+    with cols[1]:
+        chart_card(st,"Sweep Allocation","sweep",charts.sweep(sim) if sim else None,"Tím: L1/giá tốt nhất · tím nhạt: L2 · cát: L3 · hồng: phần chưa đáp ứng. Tổng các phần bằng đúng khối lượng yêu cầu.")
+        st.markdown('<div class="lg-sweep-legend"><span class="l1">L1 · giá tốt nhất</span><span class="l2">L2</span><span class="l3">L3</span><span class="missing">Chưa đáp ứng</span></div>',unsafe_allow_html=True)
     with cols[2]: chart_card(st,"Coverage Curve","coverage",charts.curve(quote,ss["trade_side"],ss["requested_qty"]) if enabled and has_run else None,"Coverage = min(depth, Q) / Q × 100. Giữ book cố định: coverage không tăng khi Q tăng.")
     points=observation_history_points(rows)
     with st.expander("Phân tích hỗ trợ · Spread, OBI và depth theo thời gian",expanded=False):
@@ -109,25 +110,41 @@ def simulator(st,ss,vm,rows,status,universe):
 
 
 def market_pulse(st,ss,vm,rows,status,universe):
-    from app.market_data import MARKET_DB,availability,market_rows,render_selected,resolve_market_database
+    from statistics import median
+    from app.market_data import (
+        MARKET_DB, availability, compact_money, liquidity_context, market_rows,
+        render_selected, resolve_market_database,
+    )
     from data.market_catalog import load_latest
     from data.ohlc_history import resolve_history_path
     from app.view_models import resolve_quote_database
 
+    compact_replay=ROOT/"data_sample/ssi_compact_replay.sqlite"
+    market_quote_db=compact_replay if ss["mode"]=="REPLAY" and compact_replay.is_file() else resolve_quote_database(ss["mode"])
+
     @st.cache_data(show_spinner=False)
-    def indexed_counts(signature):return availability()
+    def indexed_counts(signature,quote_database):return availability(database=quote_database)
 
     data_paths=[
-        resolve_quote_database("REPLAY"),
+        market_quote_db,
         resolve_market_database(),
         resolve_history_path(ROOT/"data/processed/ohlc_history.jsonl",ROOT/"data_sample/ssi_ohlc_history.jsonl.gz"),
     ]
     signature=tuple((str(p),p.stat().st_mtime_ns,p.stat().st_size) for p in data_paths if p.exists())
-    counts=indexed_counts(signature)
+    counts=indexed_counts(signature,str(market_quote_db))
     latest=load_latest(MARKET_DB)
     all_rows=market_rows(universe,latest,counts)
-    kind=ss.get("w_type","Stock");board=ss.get("w_board","Tất cả");sector=ss.get("w_sector","Tất cả");group=ss.get("w_group","Tất cả")
-    filtered=[row for row in all_rows if (kind=="ALL" or row["Loại"]==kind) and (board=="Tất cả" or row["Sàn"]==board) and (group=="Tất cả" or row["Rổ chỉ số"]==group) and (sector=="Tất cả" or row["Ngành"]==("Chưa phân loại" if sector=="UNCLASSIFIED" else sector))]
+    context=liquidity_context(database=market_quote_db,trading_date=ss.get("selected_date"),mode=ss["mode"],status=status)
+    for row in all_rows:
+        quote=context["rows"].get(row["Mã"])
+        row.update({
+            "Spread (bps)":float(quote["spread_bps"]) if quote and quote.get("spread_bps") is not None else None,
+            "Bid Depth L3":int(quote["bid_depth_3"]) if quote and quote.get("bid_depth_3") is not None else None,
+            "Ask Depth L3":int(quote["ask_depth_3"]) if quote and quote.get("ask_depth_3") is not None else None,
+            "OBI":float(quote["obi_3"]) if quote and quote.get("obi_3") is not None else None,
+            "Data Trust":quote.get("data_trust") if quote else "NO_CONTEXT",
+            "Snapshot":local_time(quote.get("quote_time_vn"),True) if quote else "—",
+        })
     nstocks=sum(row["Loại"]=="Stock" for row in all_rows)
     traded=sum(row["Mã"] in latest for row in all_rows)
     capture_date=universe[0].get("capture_date","—") if universe else "—"
@@ -139,23 +156,21 @@ def market_pulse(st,ss,vm,rows,status,universe):
           <div class="lg-market-hero-copy">
             <small>SSI MARKET INTELLIGENCE</small>
             <h1>Market Pulse</h1>
-            <p>Khám phá thanh khoản toàn thị trường từ dữ liệu SSI đã thu — tìm mã, lọc theo sàn và ngành, rồi đi sâu vào lịch sử giao dịch và sổ lệnh ba mức.</p>
-            <div class="lg-market-pills">
-              <span>◉ SSI FastConnect</span><span>▦ {nstocks:,} cổ phiếu</span><span>◷ Capture {capture_date}</span>
-            </div>
+            <p>Khám phá và sàng lọc chất lượng thanh khoản cổ phiếu từ cùng một ngữ cảnh thời gian SSI.</p>
           </div>
-          <div class="lg-market-orbit" aria-hidden="true">
-            <div class="lg-orbit-ring"><i></i><i></i><i></i></div>
-            <strong>{traded:,}</strong><span>mã có dữ liệu<br>giao dịch đã lưu</span>
-          </div>
+          <div class="lg-market-context"><span>SSI · {context['minute'] or 'NO_DATA'}</span><strong>{len(context['valid']):,} mã hợp lệ</strong><small>{len(context['rows']):,} mã có quote · phạm vi thu {nstocks:,} mã · {capture_date}</small></div>
         </section>
         """,unsafe_allow_html=True)
 
+        valid=list(context["valid"].values())
+        median_spread=median([float(row["spread_bps"]) for row in valid]) if valid else None
+        median_depth=median([int(row["bid_depth_3"])+int(row["ask_depth_3"]) for row in valid]) if valid else None
+        median_obi=median([float(row["obi_3"]) for row in valid]) if valid else None
         stats=[
-            ("k1","▦","Mã trong phiên capture",f"{nstocks:,}","Danh mục SSI đã ghi nhận"),
-            ("k2","↗","Có dữ liệu giao dịch",f"{traded:,}","REST market summary"),
-            ("k3","▤","Đã thu quote L3",f"{len(counts['quotes']):,}","Bid/Ask ba mức"),
-            ("k4","◫","Lịch sử daily / 1m",f"{len(counts['daily']):,} / {len(counts['minute']):,}","Độ phủ OHLCV"),
+            ("k1","✓","Mã đủ điều kiện phân tích",f"{len(valid):,}","Data Trust trong cùng context"),
+            ("k2","↔","Spread trung vị",f"{median_spread:,.2f} bps" if median_spread is not None else "—","Chỉ snapshot hợp lệ"),
+            ("k3","▤","Tổng độ sâu L3 trung vị",f"{median_depth:,.0f} CP" if median_depth is not None else "—","Bid + Ask · không thay thế cân bằng hai phía"),
+            ("k4","⚖","OBI trung vị",f"{median_obi:+.3f}" if median_obi is not None else "—","Mất cân bằng lệnh chờ · không phải tín hiệu"),
         ]
         st.markdown('<div class="lg-market-stats">'+"".join(
             f'<article class="lg-market-stat {tone}"><header><b>{glyph}</b><span>{label}</span></header><strong>{value}</strong><small>{note}</small></article>'
@@ -163,35 +178,54 @@ def market_pulse(st,ss,vm,rows,status,universe):
         )+'</div>',unsafe_allow_html=True)
 
         with st.container(key="lg_market_filters"):
-            st.markdown('<div class="lg-market-section-head"><div><small>DISCOVERY</small><h2>Tìm mã & lọc thị trường</h2></div><p>Bộ lọc sàn, ngành và rổ chỉ số được đồng bộ từ thanh điều khiển chung.</p></div>',unsafe_allow_html=True)
-            controls=st.columns([3,1],gap="small")
-            query=controls[0].text_input("Tìm trong toàn thị trường",key="market_search",placeholder="Nhập mã, tên doanh nghiệp hoặc ngành: HPG, thực phẩm, thép…").strip().casefold()
-            hide_empty=controls[1].toggle("Chỉ mã có giao dịch",value=False,key="market_hide_empty")
+            st.markdown('<div class="lg-market-section-head"><div><small>KHÁM PHÁ</small><h2>Một bộ lọc cho toàn bộ Market Pulse</h2></div><p>Lọc một lần; bản đồ, bảng và danh sách chi tiết dùng cùng phạm vi.</p></div>',unsafe_allow_html=True)
+            kinds=["Stock","ALL"]+sorted({r["Loại"] for r in all_rows if r["Loại"] not in {"Stock","ALL"}})
+            filter_a=st.columns([1,1,1,1.35,2.4],gap="small")
+            kind=filter_a[0].selectbox("Loại mã",kinds,format_func=lambda value:"Cổ phiếu" if value=="Stock" else "Tất cả loại" if value=="ALL" else value,key="w_type")
+            board=filter_a[1].selectbox("Sàn",["Tất cả","HOSE","HNX","UPCOM"],key="w_board")
+            group=filter_a[2].selectbox("Rổ chỉ số",["Tất cả","VN30"],key="w_group")
+            base=[r for r in all_rows if (kind=="ALL" or r["Loại"]==kind) and (board=="Tất cả" or r["Sàn"]==board) and (group=="Tất cả" or r["Rổ chỉ số"]==group)]
+            sectors=sorted({r["Ngành"] for r in base})
+            if ss.get("w_sector") not in ["Tất cả"]+sectors:ss["w_sector"]="Tất cả"
+            sector=filter_a[3].selectbox("Ngành",["Tất cả"]+sectors,key="w_sector")
+            query=filter_a[4].text_input("Tìm mã, doanh nghiệp hoặc ngành",key="market_search",placeholder="HPG, thực phẩm, thép…").strip().casefold()
+            filter_b=st.columns([1.2,1.2,2.6],gap="small")
+            hide_empty=filter_b[0].toggle("Có dữ liệu giao dịch",value=False,key="market_hide_empty")
+            trusted_only=filter_b[1].toggle("Data Trust hợp lệ",value=False,key="market_trusted_only")
+            table_mode=filter_b[2].segmented_control("Chế độ bảng",["Thanh khoản L3","Tổng quan giao dịch"],default="Thanh khoản L3",key="market_table_mode")
+            filtered=[row for row in base if (sector=="Tất cả" or row["Ngành"]==sector)]
             if query:filtered=[r for r in filtered if query in " ".join([r["Mã"],r["Tên doanh nghiệp"],r["Ngành"]]).casefold()]
             if hide_empty:filtered=[row for row in filtered if row["Mã"] in latest]
+            if trusted_only:filtered=[row for row in filtered if row["Data Trust"] in {"REPLAY_VALID","LIVE_VALID"}]
             st.markdown(f"""
             <div class="lg-market-scope">
               <span><b>{len(filtered):,}</b> mã đang hiển thị</span>
               <span>HOSE <b>{board_counts['HOSE']:,}</b></span>
               <span>HNX <b>{board_counts['HNX']:,}</b></span>
               <span>UPCoM <b>{board_counts['UPCOM']:,}</b></span>
-              <em>Ô trống = SSI chưa trả dữ liệu trong phạm vi đã thu</em>
+              <em>Context: {context['minute'] or 'NO_DATA'} · {len(valid):,} mã vượt Data Trust</em>
             </div>
             """,unsafe_allow_html=True)
 
         with st.container(key="lg_market_catalog"):
-            st.markdown('<div class="lg-market-section-head compact"><div><small>MARKET CATALOG</small><h2>Danh mục cổ phiếu</h2></div><p>Chọn một dòng để cập nhật toàn bộ phân tích bên dưới.</p></div>',unsafe_allow_html=True)
+            st.markdown('<div class="lg-market-section-head compact"><div><small>MARKET CATALOG</small><h2>Danh mục cổ phiếu</h2></div><p>Chọn một dòng để mở sổ lệnh và lịch sử thật của mã.</p></div>',unsafe_allow_html=True)
             def choose_row():
                 event=ss.get("market_table",{})
                 selection=event.get("selection",{})
                 positions=selection.get("rows",[])
                 if positions and positions[0]<len(filtered):state.select_symbol(ss,filtered[positions[0]]["Mã"])
-            st.dataframe(filtered,key="market_table",on_select=choose_row,selection_mode="single-row",height=430,hide_index=True,width="stretch",column_order=["Mã","Sàn","Rổ chỉ số","Giá đóng cửa SSI","Thay đổi %","KL khớp SSI","GTGD SSI","Ngành","Tên doanh nghiệp","Ngày giao dịch","Dữ liệu","Quote L3 đã thu","Nến daily","Nến 1m","Loại","Giá tham chiếu SSI"],column_config={
-                "Tên doanh nghiệp":st.column_config.TextColumn(width="large"),
-                "Giá đóng cửa SSI":st.column_config.NumberColumn(format="localized"),
-                "Thay đổi %":st.column_config.NumberColumn(format="%.2f %%"),
-                "KL khớp SSI":st.column_config.NumberColumn(format="localized"),
-                "GTGD SSI":st.column_config.NumberColumn(format="localized"),
+            if table_mode=="Tổng quan giao dịch":
+                display=[{"Mã":r["Mã"],"Sàn":r["Sàn"],"Giá đóng cửa":r["Giá đóng cửa SSI"],"Ngày giá":r["Ngày giao dịch"],
+                          "Thay đổi":("🟢 ▲ " if (r["Thay đổi %"] or 0)>0 else "🔴 ▼ " if (r["Thay đổi %"] or 0)<0 else "⚪ ")+(f'{r["Thay đổi %"]:+.2f}%' if r["Thay đổi %"] is not None else "—"),
+                          "KL khớp · CP":r["KL khớp SSI"],"GTGD":compact_money(r["GTGD SSI"]),"Ngành":r["Ngành"]} for r in filtered]
+                order=["Mã","Sàn","Giá đóng cửa","Ngày giá","Thay đổi","KL khớp · CP","GTGD","Ngành"]
+            else:
+                display=[{"Mã":r["Mã"],"Sàn":r["Sàn"],"Giá đóng cửa":r["Giá đóng cửa SSI"],"Ngày giá":r["Ngày giao dịch"],"Spread · bps":r["Spread (bps)"],"Bid Depth L3 · CP":r["Bid Depth L3"],"Ask Depth L3 · CP":r["Ask Depth L3"],"OBI":r["OBI"],"Data Trust":r["Data Trust"],"Snapshot":r["Snapshot"]} for r in filtered]
+                order=["Mã","Sàn","Giá đóng cửa","Ngày giá","Spread · bps","Bid Depth L3 · CP","Ask Depth L3 · CP","OBI","Data Trust","Snapshot"]
+            st.dataframe(display,key="market_table",on_select=choose_row,selection_mode="single-row",height=430,hide_index=True,width="stretch",column_order=order,column_config={
+                "Giá đóng cửa":st.column_config.NumberColumn(format="localized"),"Spread · bps":st.column_config.NumberColumn(format="%.2f"),
+                "Bid Depth L3 · CP":st.column_config.NumberColumn(format="localized"),"Ask Depth L3 · CP":st.column_config.NumberColumn(format="localized"),"OBI":st.column_config.NumberColumn(format="%.3f"),
+                "GTGD":st.column_config.TextColumn(help="Giá trị giao dịch đã rút gọn; bản CSV giữ giá trị VND đầy đủ."),
             })
             actions=st.columns(2)
             actions[0].button("↻ Cập nhật từ kho đã thu",key="refresh_market",on_click=lambda:None,width="stretch")
@@ -203,21 +237,42 @@ def market_pulse(st,ss,vm,rows,status,universe):
                 st.multiselect("Watchlist theo dõi",list(dict.fromkeys(r["symbol"] for r in universe)),key="watchlist",max_selections=50)
                 st.caption("Watchlist chỉ phục vụ giao diện; collector streaming chạy độc lập theo SSI_COLLECTION_SCOPE.")
 
-        render_selected(st,ss,key="market_pulse_selected")
+        filtered_symbols={row["Mã"] for row in filtered}
+        map_rows=[{**row,"symbol":symbol,"board":next((item["Sàn"] for item in all_rows if item["Mã"]==symbol),"—")} for symbol,row in context["valid"].items() if symbol in filtered_symbols]
+        with st.container(key="lg_market_map"):
+            st.markdown('<div class="lg-market-section-head compact"><div><small>LIQUIDITY MAP</small><h2>Bản đồ thanh khoản thị trường</h2></div><p>Mỗi điểm là một mã trong cùng context và bộ lọc; kích thước phản ánh phía depth nhỏ hơn, màu phản ánh OBI.</p></div>',unsafe_allow_html=True)
+            map_figure=charts.liquidity_map(map_rows)
+            if map_figure:
+                event=st.plotly_chart(map_figure,key="market_liquidity_map",width="stretch",config={"displayModeBar":False},on_select="rerun",selection_mode="points")
+                points=getattr(getattr(event,"selection",None),"points",[]) or []
+                if points:
+                    selected=points[0].get("customdata",[None])[0]
+                    if selected and selected!=ss["selected_symbol"]:state.select_symbol(ss,selected)
+                st.caption("Đường đứt là trung vị của tập mã hợp lệ. Tổng depth lớn vẫn có thể lệch mạnh về Bid hoặc Ask; xem OBI và tooltip trước khi kết luận.")
+            else:st.info("Không có đủ snapshot vượt Data Trust trong bộ lọc và cùng ngữ cảnh thời gian để dựng Liquidity Map.")
 
         with st.container(key="lg_market_book"):
-            observable=is_observable_book(vm["quote"])
-            st.markdown(f'<div class="lg-market-section-head compact"><div><small>ORDER BOOK</small><h2>Sổ lệnh đã lưu · {ss["selected_symbol"]}</h2></div><p>Quan sát Bid/Ask L1–L3 từ cùng một snapshot.</p></div>',unsafe_allow_html=True)
+            selected_quote=context["rows"].get(ss["selected_symbol"])
+            observable=is_observable_book(selected_quote)
+            company=next((row["Tên doanh nghiệp"] for row in all_rows if row["Mã"]==ss["selected_symbol"]),"—")
+            st.markdown(f'<div class="lg-market-section-head compact"><div><small>ORDER BOOK · {context["minute"] or "NO_CONTEXT"}</small><h2>Sổ lệnh trực quan L1–L3 · {ss["selected_symbol"]}</h2></div><p>{company} · cùng snapshot với chỉ số thanh khoản.</p></div>',unsafe_allow_html=True)
             if observable:
-                quote=vm["quote"]
-                if not vm["trust"]["allowed"]:
-                    st.warning("Snapshot chỉ dùng để quan sát; mô phỏng LIVE đang khóa: " + " · ".join(vm["trust"]["reasons"]))
+                quote=selected_quote
+                metrics=st.columns(4)
+                metrics[0].metric("Giá mua tốt nhất",fmt(quote.get("bid_price_1"),0)+" đ")
+                metrics[1].metric("Giá bán tốt nhất",fmt(quote.get("ask_price_1"),0)+" đ")
+                metrics[2].metric("Spread",fmt(quote.get("spread_bps"),2)+" bps")
+                metrics[3].metric("OBI",fmt(quote.get("obi_3"),3))
+                if not quote.get("trust_allowed"):
+                    st.warning("Snapshot chỉ dùng để quan sát: " + " · ".join(quote.get("trust_reasons") or []))
                 st.dataframe([{"Mức":i,"Bid CP":quote[f"bid_qty_{i}"],"Bid VND/CP":quote[f"bid_price_{i}"],"Ask VND/CP":quote[f"ask_price_{i}"],"Ask CP":quote[f"ask_qty_{i}"]} for i in range(1,4)],hide_index=True,width="stretch")
             else:
-                st.warning("Không có snapshot đã xác minh đơn vị/book để quan sát: " + " · ".join(vm["trust"]["reasons"]))
+                st.warning("Mã này không có snapshot quan sát được trong context đang chọn. Hãy chọn một điểm trên Liquidity Map hoặc dòng có Data Trust hợp lệ.")
         cols=st.columns(2)
-        with cols[0]: chart_card(st,"Bid / Ask Balance · Quan sát","balance",charts.levels(vm["quote"],balance=True) if observable else None)
-        with cols[1]: chart_card(st,"Depth by Level · Quan sát","levels",charts.levels(vm["quote"]) if observable else None)
+        with cols[0]: chart_card(st,"Tỷ trọng Bid / Ask · L1–L3","balance",charts.balance_bar(selected_quote) if observable else None,"Thanh ngang biểu diễn tỷ trọng tổng khối lượng chờ mua và chờ bán; không dự báo hướng giá.")
+        with cols[1]: chart_card(st,"Depth theo từng mức · CP","levels",charts.levels(selected_quote) if observable else None,"Xanh: Bid · hồng: Ask; đơn vị là cổ phiếu tại từng mức L1–L3.")
+
+        render_selected(st,ss,key="market_pulse_selected")
 
         with st.container(key="lg_market_ohlc"):
             st.markdown('<div class="lg-market-section-head compact"><div><small>HISTORICAL LIQUIDITY</small><h2>Thanh khoản giao dịch · OHLCV</h2></div><p>Giá, khối lượng và giá trị giao dịch đã khớp; lưu riêng với quote L3.</p></div>',unsafe_allow_html=True)

@@ -7,6 +7,8 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "outputs/ui/dashboard_restored_live_replay.png"
+RESULT_OUTPUT = ROOT / "outputs/ui/dashboard_pretrade_result.png"
+CHART_OUTPUT = ROOT / "outputs/ui/dashboard_threshold_charts.png"
 REPORT = ROOT / "outputs/ui/dashboard_restored_checks.json"
 
 
@@ -49,6 +51,29 @@ def main():
         assert not report["streamlit_exceptions"]
         assert report["plotly_charts"] >= 1
         assert not report["horizontal_scroll"]
+        page.locator(".st-key-run_simulation button").click()
+        page.locator(".st-key-lg_scenarios").wait_for(timeout=60_000)
+        page.wait_for_timeout(1_500)
+        result_body = page.locator("body").inner_text()
+        report.update({
+            "result_state": page.locator(".lg-decision-status").inner_text(),
+            "dynamic_threshold_control_visible": "Ngưỡng động theo sổ lệnh" in result_body,
+            "sweep_legend_visible": page.locator(".lg-sweep-legend").count() == 1,
+            "coverage_zones_visible": all(label in result_body for label in ("Đủ tại L1", "Dùng thêm L2–L3", "Thiếu độ sâu")),
+            "scenario_comparison_visible": page.locator(".st-key-lg_scenarios").count() == 1,
+        })
+        page.screenshot(path=str(RESULT_OUTPUT), full_page=True)
+        page.locator(".st-key-lg_chart_coverage").scroll_into_view_if_needed()
+        page.wait_for_timeout(500)
+        page.screenshot(path=str(CHART_OUTPUT))
+        REPORT.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+        assert report["result_state"] in {
+            "Đủ trong L1", "Đủ nhưng phải sử dụng nhiều mức giá", "Không đủ độ sâu L1–L3",
+        }
+        assert report["dynamic_threshold_control_visible"]
+        assert report["sweep_legend_visible"]
+        assert report["coverage_zones_visible"]
+        assert report["scenario_comparison_visible"]
         browser.close()
 
 

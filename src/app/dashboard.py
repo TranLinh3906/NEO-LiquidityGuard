@@ -15,14 +15,17 @@ def workspace(st,ss,universe,context):
         st.rerun(scope="app")
     components.NUMBER_FORMAT.set(ss["number_format"])
     status=read_status()
-    rows=load_quotes(ss["mode"],ss["selected_symbol"])
+    market_bundle=ROOT/"data_sample/ssi_compact_replay.sqlite"
+    quote_database=(market_bundle if ss["page"]=="Market Pulse" and ss["mode"]=="REPLAY" and market_bundle.is_file() else None)
+    rows=load_quotes(ss["mode"],ss["selected_symbol"],database=quote_database)
     dates=sorted({parse_time(r.get("quote_time_vn") or r.get("received_at_utc")).date().isoformat() for r in rows if parse_time(r.get("quote_time_vn") or r.get("received_at_utc"))})
     if ss["mode"]=="LIVE" and dates:
         rows=[r for r in rows if parse_time(r.get("quote_time_vn") or r.get("received_at_utc")).date().isoformat()==dates[-1]]
     if ss["mode"]=="REPLAY" or ss["page"]=="Replay":
         if dates:
             if ss["selected_date"] not in dates: ss["selected_date"]=dates[-1]
-            st.selectbox("Ngày có dữ liệu",dates,key="selected_date",on_change=lambda:ss.update(snapshot_id=None,playing=False,simulation_record=None))
+            if ss["page"]!="Market Pulse":
+                st.selectbox("Ngày có dữ liệu",dates,key="selected_date",on_change=lambda:ss.update(snapshot_id=None,playing=False,simulation_record=None))
             rows=[r for r in rows if parse_time(r.get("quote_time_vn") or r.get("received_at_utc")).date().isoformat()==ss["selected_date"]]
     ids=[r["quote_id"] for r in rows]
     if ss["snapshot_id"] not in ids or (ss["mode"]=="LIVE" and not ss.get("simulation_record")):
@@ -47,19 +50,22 @@ def workspace(st,ss,universe,context):
     compact_label=" · COMPACT SSI REPLAY" if (quote or {}).get("replay_bundle")=="COMPACT_SSI_REPLAY" else ""
     badge="SYNTHETIC_TEST · Dữ liệu giả lập để thử công thức và giao diện" if ss["mode"]=="SYNTHETIC_TEST" else f"{ss['mode']} · {vm['trust']['label']}{compact_label} · SSI FastConnect · WS {status.get('state','offline').upper()}"
     if ss["page"]=="Market Pulse":badge=f"THỊ TRƯỜNG · SSI REST thực đã lưu · Chế độ mô phỏng L3: {ss['mode']}"
-    st.markdown(f'<div class="lg-mode-banner">◉ {badge} · {ss["selected_symbol"]}</div>',unsafe_allow_html=True)
+    suffix="" if ss["page"]=="Market Pulse" else f' · {ss["selected_symbol"]}'
+    st.markdown(f'<div class="lg-mode-banner">◉ {badge}{suffix}</div>',unsafe_allow_html=True)
     if ss["page"]!="Dashboard": components.mode_control(st,ss)
-    main_col,right=st.columns([3.25,1],gap="small")
-    with main_col:
-        page=ss["page"]
-        if page=="Dashboard": pages.dashboard(st,ss,vm,rows,status)
-        elif page=="Market Pulse": pages.market_pulse(st,ss,vm,rows,status,universe)
-        elif page=="Replay": pages.replay(st,ss,vm,rows,status)
-        elif page=="Charts": pages.chart_studio(st,ss,vm,rows,status)
-        elif page=="So sánh mã": pages.compare_symbols(st,ss,status,universe)
-        elif page=="Alerts": pages.alerts(st,ss,vm,rows,status)
-        elif page=="Settings": pages.settings(st,ss,status)
-    with right: components.right_rail(st,ss,vm,rows,status,universe)
+    page=ss["page"]
+    if page=="Market Pulse":
+        pages.market_pulse(st,ss,vm,rows,status,universe)
+    else:
+        main_col,right=st.columns([3.25,1],gap="small")
+        with main_col:
+            if page=="Dashboard": pages.dashboard(st,ss,vm,rows,status)
+            elif page=="Replay": pages.replay(st,ss,vm,rows,status)
+            elif page=="Charts": pages.chart_studio(st,ss,vm,rows,status)
+            elif page=="So sánh mã": pages.compare_symbols(st,ss,status,universe)
+            elif page=="Alerts": pages.alerts(st,ss,vm,rows,status)
+            elif page=="Settings": pages.settings(st,ss,status)
+        with right: components.right_rail(st,ss,vm,rows,status,universe)
     st.markdown('<div class="lg-footer">LiquidityGuard · Gen Z Liquidity Intelligence · Mô phỏng giả định trong ba mức giá · Chỉ đọc dữ liệu thị trường</div>',unsafe_allow_html=True)
 
 

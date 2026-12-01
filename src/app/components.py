@@ -53,6 +53,10 @@ def header(st, ss):
 
 
 def controls(st, ss, universe):
+    # Market Pulse owns one consolidated discovery/filter surface immediately
+    # above its catalogue. Do not repeat the simulation-oriented control bar.
+    if ss["page"]=="Market Pulse":
+        return
     all_symbols = list(dict.fromkeys(row["symbol"] for row in universe)) or list(VN30_SYMBOLS)
     capture_date = universe[0].get("capture_date", "—") if universe else "—"
     with st.container(key="lg_filters"):
@@ -104,14 +108,9 @@ def kpis(st, vm, ss):
 def hero(st, vm, ss):
     trust = vm["trust"]
     status = "Sẵn sàng kiểm tra" if trust["allowed"] else "Dữ liệu chưa đạt điều kiện"
-    detail = (
-        "Khóa một snapshot SSI, quét tối đa L1–L3 và giải thích phần được đáp ứng."
-        if trust["allowed"] else
-        "Có thể quan sát book, nhưng hệ thống không tính mô phỏng cho đến khi Data Trust đạt gate."
-    )
     st.markdown(f'''<section class="lg-task-hero">
-      <div><small>KIỂM TRA TRƯỚC LỆNH · CHỈ ĐỌC</small><h1>Ba mức giá có đủ cho lệnh của bạn?</h1>
-      <p>{escape(detail)}</p></div>
+      <div><small>SSI · KIỂM TRA TRƯỚC LỆNH · CHỈ ĐỌC</small><h1>Kiểm tra thanh khoản trước lệnh</h1>
+      <p>Mô phỏng khả năng đáp ứng, giá bình quân và rủi ro thực hiện lệnh trong ba mức giá gần nhất.</p></div>
       <aside><span>{escape(ss['selected_symbol'])} · {escape(vm['mode'])}</span><b>{escape(status)}</b>
       <small>Snapshot {escape(str(vm['snapshot_id'] or 'NO_DATA'))}</small></aside>
     </section>''',unsafe_allow_html=True)
@@ -185,8 +184,8 @@ def decision_panel(st, vm, ss, *, has_run=False):
                 levels=sum(fill["filled_qty"]>0 for fill in simulation["level_fills"])
                 coverage=float(simulation["coverage_ratio"]*100)
                 state_text=("Đủ trong L1" if levels==1 and not simulation["unfilled_qty"] else
-                            f"Cần quét L1–L{levels}" if not simulation["unfilled_qty"] else
-                            "Không đủ thanh khoản trong 3 mức")
+                            "Đủ nhưng phải sử dụng nhiều mức giá" if not simulation["unfilled_qty"] else
+                            "Không đủ độ sâu L1–L3")
                 tone="ok" if not simulation["unfilled_qty"] else "warning"
                 st.markdown(f'<div class="lg-decision-status {tone}">{escape(state_text)}</div>',unsafe_allow_html=True)
                 st.markdown(
@@ -200,6 +199,7 @@ def decision_panel(st, vm, ss, *, has_run=False):
                 metrics[1].metric("VWAP",fmt(simulation.get("vwap_filled"),1))
                 metrics[2].metric("Impact",fmt(simulation.get("slippage_bps"),2)+" bps")
                 metrics[3].metric("Mức đã dùng",str(levels))
+                st.caption("Màu xanh chỉ biểu thị lệnh được đáp ứng trong mô hình ba mức; không có nghĩa cổ phiếu an toàn hoặc nên mua.")
     with right:
         with st.container(key="lg_trust_gate"):
             st.markdown('<div class="lg-eyebrow">DATA TRUST GATE</div>',unsafe_allow_html=True)
@@ -232,27 +232,53 @@ def allocation_table(st, vm):
             st.caption(f"{fmt(simulation['unfilled_qty'])} CP còn lại không được gán giá vì mô hình dừng sau L3.")
 
 
+def book_thresholds(quote, side):
+    book_side="ask" if side=="BUY" else "bid"
+    quantities=[int(quote.get(f"{book_side}_qty_{level}") or 0) for level in range(1,4)]
+    l1=quantities[0]; l12=sum(quantities[:2]); l123=sum(quantities)
+    overflow=l123+max(1,int(max(l123,1)*.1))
+    return {"L1":l1,"L1–L2":l12,"L1–L3":l123,"Vượt L1–L3":overflow}
+
+
+def scenario_explanation(first, second):
+    start,end=first["Khối lượng (CP)"],second["Khối lượng (CP)"]
+    prefix=(f"Khi tăng khối lượng từ {fmt(start)} lên {fmt(end)} CP" if end>start else
+            f"Khi giảm khối lượng từ {fmt(start)} xuống {fmt(end)} CP" if end<start else
+            f"Với cùng khối lượng {fmt(start)} CP")
+    same_price=(first["VWAP"]==second["VWAP"] and first["Impact (bps)"]==second["Impact (bps)"])
+    if first["Coverage (%)"]==second["Coverage (%)"]==100 and first["Số mức"]==second["Số mức"]==1 and same_price:
+        return prefix+", lệnh vẫn được đáp ứng hoàn toàn tại L1. Giá bình quân và mức chênh lệch giá không thay đổi."
+    if second["Coverage (%)"]==100:
+        price_note=("Giá bình quân không thay đổi." if same_price else
+                    f"VWAP thay đổi từ {fmt(first['VWAP'],1)} lên {fmt(second['VWAP'],1)} VND/CP và impact đạt {fmt(second['Impact (bps)'],2)} bps.")
+        return prefix+f", lệnh vẫn được đáp ứng hoàn toàn nhưng sử dụng {second['Số mức']} mức giá. "+price_note
+    direction="xuống" if second["Coverage (%)"]<first["Coverage (%)"] else "lên"
+    return prefix+f", coverage thay đổi từ {fmt(first['Coverage (%)'],1)}% {direction} {fmt(second['Coverage (%)'],1)}%; còn {fmt(second['Chưa đáp ứng (CP)'])} CP ngoài độ sâu L1–L3."
+
+
 def scenario_comparison(st, vm, ss):
     """Compare two quantities on the exact same frozen order book."""
     if not vm["trust"]["allowed"] or not vm.get("quote"):
         return
     with st.container(key="lg_scenarios"):
         st.markdown('<div class="lg-section-title">So sánh hai kịch bản khối lượng</div>',unsafe_allow_html=True)
-        controls=st.columns([1.4,2.1])
-        def use_preset():
-            if ss.get("scenario_preset"):
-                ss["scenario_qty"]=int(ss["scenario_preset"])
-        controls[1].segmented_control("Mốc nhanh",[100,500,1_000,5_000,10_000],key="scenario_preset",selection_mode="single",on_change=use_preset)
+        controls=st.columns([1.2,2.3])
+        thresholds=book_thresholds(vm["quote"],ss["trade_side"])
+        labels=[f"{name} · {fmt(value)} CP" for name,value in thresholds.items()]
+        values=dict(zip(labels,thresholds.values()))
+        def use_threshold():
+            if ss.get("scenario_threshold") in values:
+                ss["scenario_qty"]=values[ss["scenario_threshold"]]
+        controls[1].selectbox("Ngưỡng động theo sổ lệnh",labels,key="scenario_threshold",on_change=use_threshold)
         controls[0].number_input("Kịch bản B · CP",min_value=1,max_value=100_000_000,step=100,key="scenario_qty")
+        st.caption("Các mốc L1, L1–L2 và L1–L3 được tính trực tiếp từ snapshot đang khóa; mốc vượt book cao hơn tổng độ sâu quan sát 10%.")
         quantities=[int(ss["requested_qty"]),int(ss["scenario_qty"])]
         records=[]
         for label,quantity in zip(("A · hiện tại","B · so sánh"),quantities):
             sim=simulate_sweep(dict(vm["quote"]),ss["trade_side"],quantity)
             records.append({"Kịch bản":label,"Khối lượng (CP)":quantity,"Đáp ứng (CP)":sim["filled_qty"],"Chưa đáp ứng (CP)":sim["unfilled_qty"],"Coverage (%)":round(float(sim["coverage_ratio"]*100),2),"Số mức":sum(fill["filled_qty"]>0 for fill in sim["level_fills"]),"VWAP":float(sim["vwap_filled"]) if sim["vwap_filled"] is not None else None,"Impact (bps)":round(float(sim["slippage_bps"]),3) if sim.get("slippage_bps") is not None else None})
         st.dataframe(records,hide_index=True,width="stretch")
-        a,b=records
-        if b["Khối lượng (CP)"]>a["Khối lượng (CP)"]:
-            st.info(f"Khi tăng từ {fmt(a['Khối lượng (CP)'])} lên {fmt(b['Khối lượng (CP)'])} CP, coverage thay đổi từ {fmt(a['Coverage (%)'],1)}% xuống {fmt(b['Coverage (%)'],1)}%; số mức sử dụng thay đổi từ {a['Số mức']} lên {b['Số mức']}.")
+        st.info(scenario_explanation(records[0],records[1]))
 
 
 def simulation_history(st, ss):

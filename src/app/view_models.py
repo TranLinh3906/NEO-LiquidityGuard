@@ -243,6 +243,18 @@ def observation_history_points(rows):
 
 
 def coverage_points(quote, side, maximum):
-    sizes = sorted({1, *[max(1, int(maximum * part / 20)) for part in range(1, 31)]})
-    return [{"quantity": size, "coverage": float(simulate_sweep(quote, side, size)["coverage_ratio"] * 100),
-             "impact": simulate_sweep(quote, side, size)["slippage_bps"]} for size in sizes]
+    book_side = "ask" if side == "BUY" else "bid"
+    level_qty = [int(quote.get(f"{book_side}_qty_{level}") or 0) for level in range(1, 4)]
+    thresholds = {level_qty[0], sum(level_qty[:2]), sum(level_qty)}
+    sizes = sorted({1, maximum, *thresholds, *[max(1, int(maximum * part / 20)) for part in range(1, 31)]})
+    points = []
+    for size in sizes:
+        if size <= 0:
+            continue
+        simulation = simulate_sweep(quote, side, size)
+        points.append({
+            "quantity": size,
+            "coverage": float(simulation["coverage_ratio"] * 100),
+            "impact": simulation["slippage_bps"],
+        })
+    return points

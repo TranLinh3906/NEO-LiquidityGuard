@@ -10,5 +10,10 @@
   "streamlit_exceptions": [],
   "plotly_charts": 4,
   "horizontal_scroll": false,
-  "decision_text": "Sẵn sàng kiểm tra"
+  "decision_text": "Sẵn sàng kiểm tra",
+  "result_state": "Đủ trong L1",
+  "dynamic_threshold_control_visible": true,
+  "sweep_legend_visible": true,
+  "coverage_zones_visible": true,
+  "scenario_comparison_visible": true
 }

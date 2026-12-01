@@ -1,6 +1,7 @@
 """Plotly charts over validated backend results; no financial calculations here."""
 from __future__ import annotations
 from datetime import timedelta
+from statistics import median
 import plotly.graph_objects as go
 from app.view_models import coverage_points
 
@@ -60,7 +61,9 @@ def sweep(simulation):
 
 def curve(quote, side, quantity, impact=False):
     book_side = "ask" if side == "BUY" else "bid"
-    maximum = max(quantity, sum(int(quote[f"{book_side}_qty_{i}"]) for i in range(1, 4)))
+    level_qty=[int(quote[f"{book_side}_qty_{i}"]) for i in range(1,4)]
+    l1,l12,total=level_qty[0],sum(level_qty[:2]),sum(level_qty)
+    maximum = max(quantity, total, 1)
     points = coverage_points(quote, side, maximum)
     fig = go.Figure(go.Scatter(x=[p["quantity"] for p in points], y=[float(p["impact"] or 0) if impact else p["coverage"] for p in points],
         mode="lines", line=dict(color=PURPLE, width=2.4), fill="tozeroy", fillcolor="rgba(149,99,196,.15)",
@@ -73,7 +76,18 @@ def curve(quote, side, quantity, impact=False):
             hovertemplate="Q đang chọn %{x:,.0f} CP<br>%{y:.2f}" + (" bps" if impact else "%") + "<extra></extra>"))
     fig.update_xaxes(title_text="Khối lượng yêu cầu · CP", title_font_size=10)
     fig.update_yaxes(range=None if impact else [0, 105], ticksuffix=" bps" if impact else "%")
-    return style(fig)
+    if not impact:
+        chart_max=max(point["quantity"] for point in points)
+        zones=[(0,l1,"rgba(168,221,181,.24)","Đủ tại L1","#278761"),(l1,total,"rgba(244,191,145,.24)","Dùng thêm L2–L3","#A66D19"),(total,chart_max,"rgba(242,160,182,.20)","Thiếu độ sâu","#C84F5A")]
+        for start,end,color,label,text_color in zones:
+            if end>start:
+                fig.add_vrect(x0=start,x1=end,fillcolor=color,line_width=0,layer="below")
+                fig.add_annotation(x=(start+end)/2,y=48,text=f"<b>{label}</b>",showarrow=False,font=dict(size=11,color=text_color))
+        for boundary,label in [(l1,"L1"),(l12,"L1–L2"),(total,"L1–L3")]:
+            if boundary>0:
+                fig.add_vline(x=boundary,line_width=1,line_dash="dash",line_color="#7B6D82")
+                fig.add_annotation(x=boundary,y=88,text=f"<b>{label}</b><br>{boundary:,.0f} CP",showarrow=False,yanchor="bottom",font=dict(size=9,color="#493856"),bgcolor="rgba(250,247,252,.78)",borderpad=2)
+    return style(fig, 190 if not impact else 165)
 
 
 def timeline(points, field, *, bar=False, second=None):
@@ -121,4 +135,54 @@ def levels(quote, cumulative=False, balance=False):
     if balance:
         bid = sum(int(quote[f"bid_qty_{i}"]) for i in range(1,4)); ask = sum(int(quote[f"ask_qty_{i}"]) for i in range(1,4))
         fig = go.Figure(go.Pie(labels=["Bid", "Ask"],values=[bid,ask], hole=.65,marker_colors=[MINT,CORAL]))
+    fig.update_yaxes(title_text="Khối lượng · CP")
     return style(fig, 245)
+
+
+def balance_bar(quote):
+    bid=sum(int(quote.get(f"bid_qty_{level}") or 0) for level in range(1,4))
+    ask=sum(int(quote.get(f"ask_qty_{level}") or 0) for level in range(1,4))
+    total=bid+ask
+    bid_pct=bid/total*100 if total else 0;ask_pct=ask/total*100 if total else 0
+    fig=go.Figure()
+    fig.add_trace(go.Bar(y=["L1–L3"],x=[bid_pct],orientation="h",name="Bid",marker_color=MINT,
+        text=[f"Bid {bid_pct:.0f}% · {bid:,.0f} CP"],textposition="inside",hovertemplate="Bid %{customdata:,.0f} CP<extra></extra>",customdata=[bid]))
+    fig.add_trace(go.Bar(y=["L1–L3"],x=[ask_pct],orientation="h",name="Ask",marker_color=CORAL,
+        text=[f"Ask {ask_pct:.0f}% · {ask:,.0f} CP"],textposition="inside",hovertemplate="Ask %{customdata:,.0f} CP<extra></extra>",customdata=[ask]))
+    fig.update_layout(barmode="stack",showlegend=True)
+    fig.update_xaxes(range=[0,100],ticksuffix="%",title_text="Tỷ trọng tổng độ sâu")
+    return style(fig,180)
+
+
+def liquidity_map(rows):
+    """Market scatter over one already-validated, time-compatible context."""
+    if not rows:return None
+    spreads=[float(row["spread_bps"]) for row in rows]
+    depths=[int(row["bid_depth_3"])+int(row["ask_depth_3"]) for row in rows]
+    spread_mid=median(spreads);depth_mid=median(depths)
+    balanced=[max(1,min(int(row["bid_depth_3"]),int(row["ask_depth_3"]))) for row in rows]
+    largest=max(balanced)
+    sizes=[12+28*(value/largest)**.5 for value in balanced]
+    custom=[[row["symbol"],row["board"],row["bid_depth_3"],row["ask_depth_3"],row["obi_3"],row["data_trust"]] for row in rows]
+    fig=go.Figure(go.Scatter(
+        x=spreads,y=depths,mode="markers",customdata=custom,
+        marker=dict(size=sizes,color=[float(row["obi_3"]) for row in rows],colorscale="RdYlGn",cmin=-1,cmax=1,
+                    line=dict(width=1.5,color="#FFFFFF"),opacity=.82,colorbar=dict(title="OBI",thickness=10)),
+        hovertemplate=("<b>%{customdata[0]}</b> · %{customdata[1]}<br>Spread %{x:.2f} bps"
+                       "<br>Tổng depth %{y:,.0f} CP<br>Bid %{customdata[2]:,.0f} · Ask %{customdata[3]:,.0f} CP"
+                       "<br>OBI %{customdata[4]:.3f}<br>%{customdata[5]}<extra></extra>"),
+    ))
+    fig.add_vline(x=spread_mid,line_dash="dash",line_color="#8C7E91")
+    fig.add_hline(y=depth_mid,line_dash="dash",line_color="#8C7E91")
+    x0,x1=min(spreads),max(spreads);y0,y1=min(depths),max(depths)
+    xpad=max((x1-x0)*.12,1);ypad=max((y1-y0)*.15,1)
+    fig.update_xaxes(range=[max(0,x0-xpad),x1+xpad],title_text="Spread · bps (thấp → cao)")
+    fig.update_yaxes(range=[max(0,y0-ypad),y1+ypad],title_text="Tổng độ sâu L3 · CP")
+    labels=[("Spread thấp · Depth cao",(x0+spread_mid)/2,(depth_mid+y1)/2,"#278761"),
+            ("Spread cao · Depth cao",(spread_mid+x1)/2,(depth_mid+y1)/2,"#9A6B18"),
+            ("Spread thấp · Depth thấp",(x0+spread_mid)/2,(y0+depth_mid)/2,"#6D5A78"),
+            ("Spread cao · Depth thấp",(spread_mid+x1)/2,(y0+depth_mid)/2,"#C34E67")]
+    for label,x,y,color in labels:
+        fig.add_annotation(x=x,y=y,text=label,showarrow=False,font=dict(size=11,color=color),bgcolor="rgba(255,255,255,.68)",borderpad=4)
+    fig.update_layout(showlegend=False)
+    return style(fig,390)
