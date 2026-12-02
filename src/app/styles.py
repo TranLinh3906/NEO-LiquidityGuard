@@ -5,9 +5,20 @@ CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Nunito+Sans:wght@600;700;800;900&display=swap');
 html,body,[class*="css"] {font-family:Inter,sans-serif;}
 .stApp {background:linear-gradient(120deg,#EBDEF2,#F5EBF3);color:#30243C;}
+.stApp:has(.lg-dashboard-surface),
+.stApp:has(.lg-dashboard-surface) [data-testid="stAppViewContainer"],
+.stApp:has(.lg-dashboard-surface) [data-testid="stMain"]{
+ background:radial-gradient(ellipse at 82% 8%,#846A8D80 0,transparent 42%),linear-gradient(145deg,#3E2F4F 0%,#594361 48%,#493653 100%);
+ background-attachment:fixed;
+}
 [data-testid="stHeader"]{background:transparent;height:0;}
 [data-testid="stToolbar"]{display:none;}
 .stMainBlockContainer{max-width:1420px;padding:18px 20px 25px;margin:22px auto;background:radial-gradient(ellipse at 75% 0%,#755a7a60,transparent 60%),linear-gradient(120deg,#3E2F4F,#594361);border:1px solid #BDAFD1;border-radius:34px;box-shadow:0 22px 44px #3e2f4f44;min-height:970px;}
+.stMainBlockContainer:has(.lg-dashboard-surface){
+ min-height:calc(100vh - 44px);
+ background:radial-gradient(ellipse at 75% 0%,#8D739660 0,transparent 52%),linear-gradient(145deg,#3E2F4F 0%,#594361 52%,#493653 100%);
+}
+.lg-dashboard-surface{display:none;}
 .stMainBlockContainer > div > [data-testid="stVerticalBlock"]{gap:10px;}
 .stMainBlockContainer h1,.stMainBlockContainer h2,.stMainBlockContainer h3{font-family:'Nunito Sans',sans-serif;}
 .lg-brand{font:900 20px 'Nunito Sans',sans-serif;color:white;display:flex;align-items:center;white-space:nowrap;}

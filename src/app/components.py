@@ -82,7 +82,7 @@ def controls(st, ss, universe):
             cols[5].button("☆ Thêm watchlist",width="stretch",on_click=lambda:ss.update(watchlist=list(dict.fromkeys(ss["watchlist"]+[ss["selected_symbol"]]))))
             st.caption(f"{len(options):,} mã trong bộ lọc · phạm vi capture {len(all_symbols):,} mã ngày {capture_date} · ngành thiếu dữ liệu được ghi Chưa phân loại.")
     count=sum(r.get("stock_type")=="Stock" for r in universe)
-    if ss["page"]!="Market Pulse":
+    if ss["page"] not in {"Market Pulse", "Dashboard"}:
         st.button(f"▥ Mở danh mục đã capture · {count:,} cổ phiếu",key="open_market_universe",width="stretch",on_click=state.navigate,args=(ss,"Market Pulse"))
 
 
@@ -347,7 +347,8 @@ def right_rail(st,ss,vm,rows,status,universe):
                 detail=("DEMO · " if ss["mode"]=="SYNTHETIC_TEST" else "")+local_time(quote.get("quote_time_vn"),True) if quote else "Chưa có dữ liệu giao dịch"
             text.markdown(f'<div class="lg-subtle" style="text-align:right">{board} · {display_price}<br>{escape(detail)}</div>',unsafe_allow_html=True)
         st.caption(f"{len(favorites)} mã yêu thích · trong phạm vi {len(allowed)} mã đã capture")
-        st.button("Xem 230 mã đã capture",key="watchlist_all_market",width="stretch",on_click=state.navigate,args=(ss,"Market Pulse"))
+        if ss["page"] != "Dashboard":
+            st.button("Mở danh mục thị trường",key="watchlist_all_market",width="stretch",on_click=state.navigate,args=(ss,"Market Pulse"))
     with st.container(key="lg_card_session"):
         points=history_points(rows,ss["mode"],status)
         start=rows[0].get("quote_time_vn") if rows else None; end=rows[-1].get("quote_time_vn") if rows else None

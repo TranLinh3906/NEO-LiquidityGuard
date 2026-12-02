@@ -190,6 +190,8 @@ def test_all_seven_pages_preserve_shared_state_and_live_blocks_simulator(monkeyp
     assert not app.exception
     assert app.session_state["mode"]=="REPLAY"
     assert "SYNTHETIC_TEST" not in str(app.button_group)
+    assert all(button.key != "open_market_universe" for button in app.button)
+    assert all(button.key != "watchlist_all_market" for button in app.button)
     # The result must be created only after an explicit check. Its audit row
     # points to the exact same frozen snapshot.
     app.button(key="run_simulation").click().run(timeout=45)

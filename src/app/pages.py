@@ -18,6 +18,8 @@ from finance.explain import explain
 
 
 def dashboard(st,ss,vm,rows,status):
+    # This marker scopes the full-height purple workspace to Dashboard only.
+    st.markdown('<div class="lg-dashboard-surface" aria-hidden="true"></div>', unsafe_allow_html=True)
     if not vm["quote"]:
         from app.market_data import render_selected
         render_selected(st,ss,key="dashboard_actual_market")
