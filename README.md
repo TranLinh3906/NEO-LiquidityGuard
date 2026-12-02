@@ -17,12 +17,14 @@ LiquidityGuard is a read-only academic tool for capturing SSI FastConnect Market
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[dev]'
-cp .env.example .env
+python -m pip install -e '.[app,dev]'
 pytest -q
 ```
 
-Put credentials only in `.env`; do not commit this file. Follow [the SSI runbook](docs/ssi_api_runbook.md) before enabling a real collection session.
+No SSI account, API key or `.env` file is needed for the bundled REPLAY. To
+enable authorised LIVE collection, copy `.env.example` to `.env` and put
+credentials only there; do not commit this file. Follow [the SSI
+runbook](docs/ssi_api_runbook.md) before enabling a real collection session.
 
 The quote collector no longer falls back to only `FPT,VPB`. With
 `SSI_SYMBOLS=` blank, `SSI_COLLECTION_SCOPE=VN30` subscribes the 30 HOSE
@@ -71,7 +73,7 @@ The upgraded Streamlit workspace follows `docs/ui_reference/MASTER_SPEC_LIQUIDIT
 and the pastel/plum reference. Run it from the repository root:
 
 ```bash
-source "$HOME/.venv/bin/activate"
+source .venv/bin/activate
 python -m pip install -e '.[app,dev]'
 streamlit run app.py --server.port 8503
 ```
@@ -117,7 +119,7 @@ See [the universe catalog](docs/universe_catalog.md) for sector provenance.
 
 ```bash
 python -m pytest -q
-# 79 passed
+# 90 passed; see outputs/qa/reproducibility_report.md
 # Optional real-browser acceptance and screenshots; keep Streamlit running.
 python -m pip install -e '.[ui-test]'
 python -m playwright install chromium
@@ -135,6 +137,10 @@ interaction matrix, verification results and remaining data limitations are in
 
 W6 QA coverage and the distinction between synthetic integration tests and
 real SSI acceptance are documented in [docs/w6_qa_delivery.md](docs/w6_qa_delivery.md).
+
+The clean-install, credential-free REPLAY and independent financial
+recalculation evidence is recorded in
+[outputs/qa/reproducibility_report.md](outputs/qa/reproducibility_report.md).
 
 The consolidated ten-section W7 report is available at
 [docs/w7_final_report.md](docs/w7_final_report.md).

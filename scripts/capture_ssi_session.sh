@@ -3,10 +3,13 @@
 # system Python. All remaining arguments are passed to session_capture.
 set -eu
 
+project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$project_root"
+
 if [ -n "${VIRTUAL_ENV:-}" ] && [ -x "${VIRTUAL_ENV}/bin/python" ]; then
   python_bin="${VIRTUAL_ENV}/bin/python"
-elif [ -x ".venv/bin/python" ]; then
-  python_bin=".venv/bin/python"
+elif [ -x "$project_root/.venv/bin/python" ]; then
+  python_bin="$project_root/.venv/bin/python"
 elif [ -x "${HOME}/.venv/bin/python" ]; then
   python_bin="${HOME}/.venv/bin/python"
 else

@@ -4,11 +4,16 @@ from app.universe import load_universe, restrict_to_latest_capture, universe_sum
 
 
 def test_universe_loads_all_equity_listings_and_keeps_sector_provenance():
-    rows = load_universe("data/raw/rest", "data/universe/sector_overrides.csv")
+    # Use the committed metadata-only SSI catalogue so this acceptance check
+    # has the same result in a fresh GitHub clone without the large local RAW
+    # archive.  The dashboard still prefers RAW when it is available.
+    rows = load_universe(
+        "data/raw/rest-not-required-for-this-test",
+        "data/universe/sector_overrides.csv",
+        "data_sample/ssi_security_catalog.json",
+    )
     summary = universe_summary(rows)
-    # Preserve the previously observed 2,077-instrument catalogue baseline.
-    # This includes warrants/ETFs/bonds; Stock is classified separately by SSI.
-    assert summary["symbols"] >= 2077
+    assert summary["symbols"] == 1517
     assert {row["board"] for row in rows} == {"HOSE", "HNX", "UPCOM"}
     assert next(row for row in rows if row["symbol"] == "FPT")["sector"] == "Công nghệ"
     assert next(row for row in rows if row["symbol"] == "FPT")["sector_source"] == "REVIEWED_OVERRIDE"
