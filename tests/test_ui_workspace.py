@@ -10,9 +10,11 @@ from app.dashboard import resolve_selected_date
 from app.view_models import (
     assess,
     coverage_points,
+    INSUFFICIENT_REPLAY_DATES,
     is_observable_book,
     make_view,
     observation_history_points,
+    product_replay_quotes,
     resolve_quote_database,
     synthetic_quotes,
 )
@@ -125,6 +127,28 @@ def test_replay_date_recovers_when_streamlit_widget_cleanup_removes_key():
     assert session_state["selected_date"]=="2026-11-20"
     session_state["selected_date"]="2026-11-19"
     assert resolve_selected_date(session_state,dates)=="2026-11-19"
+
+
+def test_diagnostic_only_sessions_are_hidden_from_product_replay():
+    rows = []
+    for day in ("2026-11-16", "2026-11-18", "2026-11-19", "2026-11-20"):
+        rows.append({"quote_time_vn": f"{day} 09:15:00", "quote_id": day})
+    visible = product_replay_quotes(rows)
+    assert INSUFFICIENT_REPLAY_DATES == {"2026-11-16", "2026-11-18"}
+    assert [row["quote_id"] for row in visible] == ["2026-11-19", "2026-11-20"]
+
+
+def test_compact_replay_never_exposes_diagnostic_only_dates():
+    from app.view_models import load_quotes, parse_time
+
+    compact = Path(__file__).resolve().parents[1] / "data_sample/ssi_compact_replay.sqlite"
+    rows = load_quotes("REPLAY", "FPT", database=compact)
+    visible_dates = {
+        parse_time(row.get("quote_time_vn") or row.get("received_at_utc")).date().isoformat()
+        for row in rows
+    }
+    assert rows
+    assert visible_dates.isdisjoint(INSUFFICIENT_REPLAY_DATES)
 
 
 def test_synthetic_execution_lab_supports_any_captured_symbol_and_chart_invariants():

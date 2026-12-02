@@ -15,6 +15,10 @@ from finance.liquidity import liquidity_metrics
 
 ROOT = Path(__file__).resolve().parents[2]
 VN = timezone(timedelta(hours=7))
+# Diagnostic captures on these dates contain only two snapshots/two symbols.
+# Preserve them in raw/SQLite for auditability, but do not expose them as
+# product-grade REPLAY sessions in the dashboard.
+INSUFFICIENT_REPLAY_DATES = frozenset({"2026-11-16", "2026-11-18"})
 
 
 def parse_time(value):
@@ -33,6 +37,17 @@ def parse_time(value):
 def local_time(value, short=False):
     dt = parse_time(value)
     return dt.strftime("%H:%M:%S" if short else "%d/%m/%Y %H:%M:%S") if dt else "—"
+
+
+def product_replay_quotes(rows):
+    """Exclude known diagnostic-only sessions from product REPLAY views."""
+    visible = []
+    for row in rows:
+        stamp = parse_time(row.get("quote_time_vn") or row.get("received_at_utc"))
+        if stamp and stamp.date().isoformat() in INSUFFICIENT_REPLAY_DATES:
+            continue
+        visible.append(row)
+    return visible
 
 
 def read_status():
@@ -91,6 +106,7 @@ def load_quotes(mode, symbol, database=None):
         records = connection.execute("SELECT quote_json FROM quotes WHERE provider='SSI' AND source='SSI_FASTCONNECT' AND source_mode='LIVE' AND symbol=? ORDER BY received_at_utc, quote_id", (symbol,)).fetchall()
     rows = [json.loads(record[0]) for record in records]
     if mode == "REPLAY":
+        rows = product_replay_quotes(rows)
         rows = [{**row, "source_mode": "REPLAY", "original_source_mode": "LIVE"} for row in rows]
     return rows
 
