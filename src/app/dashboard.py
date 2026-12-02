@@ -7,6 +7,15 @@ from app.universe import load_universe, restrict_to_latest_capture
 from app.view_models import ROOT, assess, is_observable_book, load_quotes, local_time, make_view, read_status, parse_time
 
 
+def resolve_selected_date(session_state, dates):
+    """Keep a durable replay date independent from Streamlit widget cleanup."""
+    selected = session_state.get("selected_date")
+    if dates and selected not in dates:
+        selected = dates[-1]
+        session_state["selected_date"] = selected
+    return selected
+
+
 def workspace(st,ss,universe,context):
     # Native fragment controls rerun this workspace. Refresh the outer header
     # and filters only when a navigation/global preference transition needs it.
@@ -23,10 +32,17 @@ def workspace(st,ss,universe,context):
         rows=[r for r in rows if parse_time(r.get("quote_time_vn") or r.get("received_at_utc")).date().isoformat()==dates[-1]]
     if ss["mode"]=="REPLAY" or ss["page"]=="Replay":
         if dates:
-            if ss["selected_date"] not in dates: ss["selected_date"]=dates[-1]
+            selected_date=resolve_selected_date(ss,dates)
             if ss["page"]!="Market Pulse":
-                st.selectbox("Ngày có dữ liệu",dates,key="selected_date",on_change=lambda:ss.update(snapshot_id=None,playing=False,simulation_record=None))
-            rows=[r for r in rows if parse_time(r.get("quote_time_vn") or r.get("received_at_utc")).date().isoformat()==ss["selected_date"]]
+                ss["w_selected_date"]=selected_date
+                st.selectbox(
+                    "Ngày có dữ liệu",dates,key="w_selected_date",
+                    on_change=lambda:ss.update(
+                        selected_date=ss.get("w_selected_date"),snapshot_id=None,
+                        playing=False,simulation_record=None,
+                    ),
+                )
+            rows=[r for r in rows if parse_time(r.get("quote_time_vn") or r.get("received_at_utc")).date().isoformat()==selected_date]
     ids=[r["quote_id"] for r in rows]
     if ss["snapshot_id"] not in ids or (ss["mode"]=="LIVE" and not ss.get("simulation_record")):
         # LIVE must follow the newest event even when it is blocked. REPLAY,

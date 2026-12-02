@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from app.state import PAGES, init, select_symbol, change_mode
+from app.dashboard import resolve_selected_date
 from app.view_models import (
     assess,
     coverage_points,
@@ -115,6 +116,15 @@ def test_symbol_and_mode_transitions_discard_incompatible_snapshot():
     assert "simulation_record" not in state
     change_mode(state,"REPLAY")
     assert state["mode"]==state["w_mode"]=="REPLAY"
+
+
+def test_replay_date_recovers_when_streamlit_widget_cleanup_removes_key():
+    session_state={"selected_symbol":"VPB"}
+    dates=["2026-11-19","2026-11-20"]
+    assert resolve_selected_date(session_state,dates)=="2026-11-20"
+    assert session_state["selected_date"]=="2026-11-20"
+    session_state["selected_date"]="2026-11-19"
+    assert resolve_selected_date(session_state,dates)=="2026-11-19"
 
 
 def test_synthetic_execution_lab_supports_any_captured_symbol_and_chart_invariants():
